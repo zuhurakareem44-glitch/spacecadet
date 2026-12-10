@@ -1,0 +1,27 @@
+{
+  "name": "spacecadet",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.34.5",
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "dev": "turbo run dev",
+    "db:generate": "pnpm --filter @spacecadet/database db:generate",
+    "db:migrate": "pnpm --filter @spacecadet/database db:migrate",
+    "db:seed": "pnpm --filter @spacecadet/database db:seed",
+    "api:dev": "pnpm --filter @spacecadet/api dev",
+    "web:dev": "pnpm --filter @spacecadet/web dev"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.0"
+  }
+}
