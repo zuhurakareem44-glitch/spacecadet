@@ -1,0 +1,41 @@
+# Render blueprint for the SpaceCadet API + worker (SPEC §14.1/§14.6).
+# IMPORTANT: replace REPLACE_WITH_ADR001_REGION with the region accepted in
+# ADR-001 after East-Africa benchmarks — never deploy production on a guess.
+# API and worker share a region; the database (Neon) must sit close by.
+services:
+  - type: web
+    name: spacecadet-api
+    runtime: node
+    plan: starter
+    region: REPLACE_WITH_ADR001_REGION
+    rootDir: ../..
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/api build
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: AUTH_DEV_ADAPTER_ENABLED
+        value: "false"
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: worker
+    name: spacecadet-worker
+    runtime: node
+    plan: starter
+    region: REPLACE_WITH_ADR001_REGION
+    rootDir: ../..
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/worker build
+    startCommand: node apps/worker/dist/main.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false

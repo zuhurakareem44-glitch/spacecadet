@@ -21,6 +21,7 @@ export default function OpsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const user = getSessionUser();
+  const opsAllowed = isOpsUser(user);
 
   useEffect(() => {
     const token = getToken();
@@ -30,9 +31,7 @@ export default function OpsPage() {
       return;
     }
     if (!isOpsUser(u)) {
-      setError('Operations access requires a staff role. Sign in with the demo admin account.');
-      setLoading(false);
-      return;
+      return; // surfaced during render below; no fetch without staff role
     }
     (async () => {
       try {
@@ -68,6 +67,14 @@ export default function OpsPage() {
   }
 
   if (!user) return null;
+  if (!opsAllowed) {
+    return (
+      <div className="sc-card border-red-200 bg-red-50 p-5" role="alert">
+        <p className="font-semibold text-red-800">Operations access requires a staff role.</p>
+        <p className="text-sm text-red-700">Sign in with the demo admin account (admin@spacecadet.example) to use this workspace.</p>
+      </div>
+    );
+  }
   if (loading) return <p className="text-slate-600">Loading operations queue…</p>;
 
   return (

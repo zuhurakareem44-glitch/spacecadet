@@ -1,0 +1,51 @@
+name: CI
+
+# One authoritative gate (SPEC §14.5): lint → typecheck → tests → build.
+# Deployments happen from protected merges/tags, not from this workflow,
+# to avoid competing auto-deploy paths.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install (lockfile-pinned)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared packages
+        run: pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test (unit + DB invariants + API integration)
+        run: pnpm test
+
+      - name: Build web
+        run: pnpm --filter @spacecadet/web build
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,18 +1,15 @@
 'use client';
 
 /** Header auth state: sign-in link, or account links when signed in. */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { clearSession, getSessionUser, isOpsUser, type SessionUser } from '../lib/session';
 
 export function NavAuth() {
   const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(null);
-
-  useEffect(() => {
-    setUser(getSessionUser());
-  }, []);
+  // Client component under "use client": sessionStorage is available here.
+  const [user, setUser] = useState<SessionUser | null>(() => getSessionUser());
 
   if (!user) {
     return (

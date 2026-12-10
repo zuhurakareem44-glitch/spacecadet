@@ -18,19 +18,19 @@
 
 | WP | Work package (SPEC §25) | State | Commit(s) | Evidence |
 |---|---|---|---|---|
-| WP-01 | Product/domain validation | ⏳ in progress | — | Domain model reviewed against SPEC §5; open questions §26 tracked below |
-| WP-02 | Architecture decisions (ADRs) | ⏳ drafted, decisions open | — | `docs/adr/` ADR-001…012; none auto-resolved in code |
-| WP-03 | Repository/infrastructure foundation | ⏳ in progress | — | pnpm + Turborepo monorepo per §14.6; CI workflow; Render blueprint sketched |
-| WP-04 | Identity/party/authorization | ⬜ not started | — | Dev auth adapter behind env flag; production IdP blocked on ADR-002 |
-| WP-05 | Asset/listing/catalogue | ⬜ not started | — | Schema drafted in `packages/database`; API in WP-06 step |
-| WP-06 | Discovery (search) | ⬜ not started | — | Postgres FTS + trigram per §6.2; PostGIS optional |
-| WP-07 | CRM/deals | ⬜ | — | |
-| WP-08 | Booking engine | ⬜ | — | State machine + concurrency guard in domain core |
-| WP-09 | Financial core | ⬜ | — | Money, ledger, webhook inbox, refunds (domain core) |
-| WP-10 | Trust/safety | ⬜ | — | |
-| WP-11 | Web experience | ⬜ | — | Next.js public marketplace + workspaces |
-| WP-12 | Android | ⬜ | — | Expo app + EAS profiles |
-| WP-13 | Production readiness | ⬜ | — | §15.2 mandatory tests; §20 launch gates |
+| WP-01 | Product/domain validation | 🔶 model implemented; §26 questions still open for business | d158552 | Domain model in `packages/domain`; ADRs + §26 tracker below |
+| WP-02 | Architecture decisions (ADRs) | ⛔ open by design — no ADR auto-resolved | d158552 | `docs/adr/` ADR-001…012 with interim, reversible implementations |
+| WP-03 | Repository/infrastructure foundation | ✅ | d158552, later | pnpm + Turborepo monorepo (§14.6); CI (`.github/workflows/ci.yml`, gitleaks); Render blueprint with ADR-001 region placeholder |
+| WP-04 | Identity/party/authorization | 🔶 dev adapter + full RBAC; IdP pending ADR-002 | 0f8ab67 | AuthService/AuthGuard/AuthorizationService; permission catalogue tests (case 7) |
+| WP-05 | Asset/listing/catalogue | ✅ | d158552, 0f8ab67 | Typed detail tables FK→assets; listing lifecycle + price history; bulk-import schema |
+| WP-06 | Discovery (search) | 🔶 Postgres-backed; FTS/trigram indexes pending real data volume | 0f8ab67, b7b2b42 | Public `/listings` + `/map/listings`; unit-aware filters; SSR verified in Preview |
+| WP-07 | CRM/deals | ✅ | 0f8ab67 | Enquiries/conversations/viewings; immutable negotiation offers; deal snapshots |
+| WP-08 | Booking engine | ✅ | d158552, 0f8ab67 | Domain overlap guard + transactional row-lock hold; state machine; snapshot charges |
+| WP-09 | Financial core | 🔶 sandbox adapter; real provider pending ADR-003 | d158552, 0f8ab67 | Money/ledger/webhook-dedupe/refund caps; balanced journal posting on capture |
+| WP-10 | Trust/safety | 🔶 cases/evidence/decisions + moderation; SOP pending ADR-005 | 0f8ab67 | Precise outcome taxonomy; evidence access denied+logged (case 9 test) |
+| WP-11 | Web experience | ✅ | b7b2b42 | Next.js SSR marketplace, /space workspace, /ops console — exercised in Bubbly Preview |
+| WP-12 | Android | ✅ code + EAS profiles; device QA pending | this commit | Expo Router app (explore/detail/login/account), SecureStore session, offline-honest client |
+| WP-13 | Production readiness | 🔶 §15.2 cases proven in tests; §20 gates NOT claimable yet | — | 51 tests green; gates need legal/provider/pen-test/region evidence (see §4 below) |
 
 Legend: ✅ verified · ⏳ underway · ⬜ not started · ⛔ blocked on decision/approval · 🔶 partial
 
@@ -40,15 +40,15 @@ Legend: ✅ verified · ⏳ underway · ⬜ not started · ⛔ blocked on decisi
 
 | SPEC rule | Where it lives | State |
 |---|---|---|
-| Asset ≠ Listing ≠ Offer ≠ Deal ≠ Booking ≠ Payment (distinct concepts) | `packages/database/src/schema/*`, `packages/domain` | ⏳ |
-| Typed detail tables FK → `assets`, one subtype row per asset; no polymorphic refs | Schema design in WP-05 | ⬜ |
-| Ownership/authority recorded on `asset_parties`, never inferred from listing creator | Schema + API authorization | ⬜ |
-| Ledger is append-only double-entry; journal balances per currency; corrections = reversals | `packages/domain/src/ledger.ts` + schema | ⏳ |
-| Money = integer minor units + ISO currency/exponent; never float | `packages/domain/src/money.ts` | ⏳ |
-| Booking hold concurrency-safe; at most one active reservation per unit | Domain overlap guard + DB transaction lock | ⏳ |
-| Booking state machine validated server-side; every transition persisted as event | `packages/domain/src/state-machines.ts` | ⏳ |
-| Verification badges state *what* was checked; generic "legally verified" prohibited | Trust enums in domain + schema (§6.9) | ⏳ |
-| No wallet/escrow/buyer-funds custody in v1 (PAY-013) | Domain refuses payout/wallet ops | ⏳ |
+| Asset ≠ Listing ≠ Offer ≠ Deal ≠ Booking ≠ Payment (distinct concepts) | `packages/database/src/schema/*`, `packages/domain` | ✅ |
+| Typed detail tables FK → `assets`, one subtype row per asset; no polymorphic refs | `property/accommodation/land/vehicle/equipment_details` + invariant test | ✅ |
+| Ownership/authority recorded on `asset_parties`, never inferred from listing creator | `asset_parties` + `represent` checks in listings API | ✅ |
+| Ledger is append-only double-entry; journal balances per currency; corrections = reversals | `packages/domain/src/ledger.ts` + `journal_*` tables | ✅ |
+| Money = integer minor units + ISO currency/exponent; never float | `packages/domain/src/money.ts` (bigint) | ✅ |
+| Booking hold concurrency-safe; at most one active reservation per unit | Domain guard + `FOR UPDATE` asset-row lock in one tx | ✅ |
+| Booking state machine validated server-side; every transition persisted as event | Domain `transitionBooking` + `booking_events` | ✅ |
+| Verification badges state *what* was checked; generic "legally verified" prohibited | `VERIFICATION_OUTCOMES`, `PROHIBITED_BADGE_CLAIMS` | ✅ |
+| No wallet/escrow/buyer-funds custody in v1 (PAY-013) | `assertNoCustodyModel`, `payouts` disabled, flag off | ✅ |
 
 ### §6 Functional requirements (IDs)
 
@@ -70,16 +70,16 @@ Legend: ✅ verified · ⏳ underway · ⬜ not started · ⛔ blocked on decisi
 
 | # | Case | Covering test |
 |---|---|---|
-| 1 | Two overlapping booking holds → at most one succeeds | `packages/domain` + DB integration (forthcoming) |
-| 2 | Same webhook delivered repeatedly → one financial effect | Domain webhook inbox dedupe test |
-| 3 | Payment succeeds, client times out → reconciled final state | Payment intent state machine test |
-| 4 | Payment fails after hold → hold released per policy | Booking hold-expiry/release test |
-| 5 | Repeated/partial refund → refundable balance never exceeded | Refund guard test |
-| 6 | Price edited after booking → booking keeps snapshot | Snapshot test |
-| 7 | Employee leaves org → access revoked, other orgs unaffected | RBAC/permission catalogue test |
-| 8 | Listing hidden by moderation → no booking can complete | Listing visibility guard test |
-| 9 | Unauthorized access to private land document → denied + logged | Evidence access-log test |
-| 10 | Queue restarts → unprocessed events replayed from outbox | Outbox replay test |
+| 1 | Two overlapping booking holds → at most one succeeds | Domain `booking.test.ts` + API integration `case 1` ✅ |
+| 2 | Same webhook delivered repeatedly → one financial effect | Domain `payments.test.ts` + API `case 3+2` (dedupe flag) ✅ |
+| 3 | Payment succeeds, client times out → reconciled final state | API idempotent intent retry returns same intent ✅ |
+| 4 | Payment fails after hold → hold released per policy | Domain `releaseHoldOnPaymentFailure` + hold expiry ✅ |
+| 5 | Repeated/partial refund → refundable balance never exceeded | Domain + API `case 5` (`REFUND_EXCEEDS_BALANCE`) ✅ |
+| 6 | Price edited after booking → booking keeps snapshot | Domain snapshot test + API total assertion ✅ |
+| 7 | Employee leaves org → access revoked, other orgs unaffected | Domain permissions test ✅ |
+| 8 | Listing hidden by moderation → no booking can complete | API `case 8` (`LISTING_NOT_PUBLISHED`) ✅ |
+| 9 | Unauthorized access to private land document → denied + logged | API `case 9` (403 + access-log row) ✅ |
+| 10 | Queue restarts → unprocessed events replayed from outbox | Domain outbox/inbox test + worker drain (`apps/worker`) ✅ |
 
 ## 2. ADRs (SPEC §21) — status
 
@@ -123,7 +123,11 @@ evidence. Product/domain (§20.1), trust/legal (§20.2), payments (§20.3), secu
 
 | Date | What happened | Commit |
 |---|---|---|
-| 2026-12-10 | SPEC.md read in full. Recon: Node 24, pnpm 10, git present; no git repo yet; Docker absent (local DB via PGlite for dev/test, Neon for staging/prod). CLI auth found under wrong accounts — fresh browser flows started for zuhurakareem44@gmail.com; **no deploys/pushes made with other accounts**. Monorepo foundation (SPEC §14.6) scaffolded. | pending |
+| 2026-12-10 | SPEC.md read in full. Recon: Node 24, pnpm 10, git present; no git repo yet; Docker absent (local DB via PGlite for dev/test, Neon for staging/prod). CLI auth found under wrong accounts — fresh browser flows started for zuhurakareem44@gmail.com; **no deploys/pushes made with other accounts**. Monorepo foundation (SPEC §14.6) scaffolded. | d158552 |
+| 2026-12-10 | Domain core (money/ledger/state machines/booking/payments/outbox/permissions/phone) + 79-table Drizzle schema + reviewed migration + Mwanza/Tanzania seed; FK/check/uniqueness invariants proven on embedded Postgres. | d158552 |
+| 2026-12-10 | NestJS modular monolith `/api/v1` (identity dev adapter, parties, assets, listings/offers, discovery, CRM, deals, bookings with row-lock holds, sandbox payments + balanced journal, verification, reviews, ops) + OpenAPI; 10 HTTP integration tests covering §15.2 cases over the real app. | 0f8ab67 |
+| 2026-12-10 | Next.js 16 web/PWA: SSR homepage/search/detail with SEO metadata, My SpaceCadet workspace, Operations console. Verified end-to-end in Bubbly Preview (search → listing → sign-in → hold+pay → workspace; admin ops queue + audit trail). | b7b2b42 |
+| 2026-12-11 | Expo Android app (explore/detail/login/account, SecureStore sessions, offline-honest errors) + EAS profiles (dev/preview APK/production AAB); background worker (outbox drain + hold expiry); CI workflow; Render blueprint; runbooks + threat model. Gates: `pnpm typecheck` ✅, `pnpm lint` ✅ (8/8 tasks), `pnpm test` ✅ 51 tests, web production build ✅. | this commit |
 
 ## 6. How to run (once installed)
 
