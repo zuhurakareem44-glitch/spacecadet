@@ -23,13 +23,13 @@
 | WP-03 | Repository/infrastructure foundation | ✅ | d158552, later | pnpm + Turborepo monorepo (§14.6); CI (`.github/workflows/ci.yml`, gitleaks); Render blueprint with ADR-001 region placeholder |
 | WP-04 | Identity/party/authorization | 🔶 dev adapter + full RBAC; IdP pending ADR-002 | 0f8ab67 | AuthService/AuthGuard/AuthorizationService; permission catalogue tests (case 7) |
 | WP-05 | Asset/listing/catalogue | ✅ | d158552, 0f8ab67 | Typed detail tables FK→assets; listing lifecycle + price history; bulk-import schema |
-| WP-06 | Discovery (search) | 🔶 Postgres-backed; FTS/trigram indexes pending real data volume | 0f8ab67, b7b2b42 | Public `/listings` + `/map/listings`; unit-aware filters; SSR verified in Preview |
+| WP-06 | Discovery (search) | 🔶 Postgres-backed v2 (batched, sortable, category filters, suggestions); FTS/trigram indexes pending data volume | 0f8ab67, b7b2b42, 7c9fa83 | `/listings` + `/map/listings` + `/search/suggestions`; Preview-verified |
 | WP-07 | CRM/deals | ✅ | 0f8ab67 | Enquiries/conversations/viewings; immutable negotiation offers; deal snapshots |
 | WP-08 | Booking engine | ✅ | d158552, 0f8ab67 | Domain overlap guard + transactional row-lock hold; state machine; snapshot charges |
 | WP-09 | Financial core | 🔶 sandbox adapter; real provider pending ADR-003 | d158552, 0f8ab67 | Money/ledger/webhook-dedupe/refund caps; balanced journal posting on capture |
 | WP-10 | Trust/safety | 🔶 cases/evidence/decisions + moderation; SOP pending ADR-005 | 0f8ab67 | Precise outcome taxonomy; evidence access denied+logged (case 9 test) |
-| WP-11 | Web experience | ✅ | b7b2b42 | Next.js SSR marketplace, /space workspace, /ops console — exercised in Bubbly Preview |
-| WP-12 | Android | ✅ code + EAS profiles; device QA pending | this commit | Expo Router app (explore/detail/login/account), SecureStore session, offline-honest client |
+| WP-11 | Web experience | ✅ | b7b2b42, 8a40559 | Next.js SSR marketplace + /space + /seller + /ops; design tokens, EN/SW i18n, category filters, toasts/skeletons — Preview-verified |
+| WP-12 | Android | 🔶 code + EAS profiles; device QA pending | 1437f3d, Enh-C | Expo Router (explore/detail/login/account) + saved/availability/report/sort/locale parity |
 | WP-13 | Production readiness | 🔶 §15.2 cases proven in tests; §20 gates NOT claimable yet | — | 51 tests green; gates need legal/provider/pen-test/region evidence (see §4 below) |
 
 Legend: ✅ verified · ⏳ underway · ⬜ not started · ⛔ blocked on decision/approval · 🔶 partial
@@ -127,7 +127,10 @@ evidence. Product/domain (§20.1), trust/legal (§20.2), payments (§20.3), secu
 | 2026-12-10 | Domain core (money/ledger/state machines/booking/payments/outbox/permissions/phone) + 79-table Drizzle schema + reviewed migration + Mwanza/Tanzania seed; FK/check/uniqueness invariants proven on embedded Postgres. | d158552 |
 | 2026-12-10 | NestJS modular monolith `/api/v1` (identity dev adapter, parties, assets, listings/offers, discovery, CRM, deals, bookings with row-lock holds, sandbox payments + balanced journal, verification, reviews, ops) + OpenAPI; 10 HTTP integration tests covering §15.2 cases over the real app. | 0f8ab67 |
 | 2026-12-10 | Next.js 16 web/PWA: SSR homepage/search/detail with SEO metadata, My SpaceCadet workspace, Operations console. Verified end-to-end in Bubbly Preview (search → listing → sign-in → hold+pay → workspace; admin ops queue + audit trail). | b7b2b42 |
-| 2026-12-11 | Expo Android app (explore/detail/login/account, SecureStore sessions, offline-honest errors) + EAS profiles (dev/preview APK/production AAB); background worker (outbox drain + hold expiry); CI workflow; Render blueprint; runbooks + threat model. Gates: `pnpm typecheck` ✅, `pnpm lint` ✅ (8/8 tasks), `pnpm test` ✅ 51 tests, web production build ✅. | this commit |
+| 2026-12-11 | Expo Android app (explore/detail/login/account, SecureStore sessions, offline-honest errors) + EAS profiles (dev/preview APK/production AAB); background worker (outbox drain + hold expiry); CI workflow; Render blueprint; runbooks + threat model. Gates: `pnpm typecheck` ✅, `pnpm lint` ✅ (8/8 tasks), `pnpm test` ✅ 51 tests, web production build ✅. | 1437f3d |
+| 2026-12-11 | **Enhancement Directive pass.** Audit found: error filter leaked driver text, seller never joined conversations, booking/deal/verification reads were IDOR-exposed, search was in-memory with N+1s and no sorts/filters. Increment A: security headers + sanitized errors, participant/ownership checks, search v2 (batched, sortable, category detail filters, suggestions), saved/recents, reports queue, media upload-intents, availability endpoint, seller stats; migration 0001; 21 API tests. | 7c9fa83 |
+| 2026-12-11 | Increment B: design tokens, EN/SW i18n (cookie-persisted, SSR-safe), SearchBar w/ suggestions, category-aware filters + sorting, gallery/spec chips/save/report/availability booking on detail, seller wizard + dashboard, customer workspace rebuild, ops reports queue, toasts/skeletons, a11y (44px targets, focus rings, reduced motion). Preview-verified incl. Kiswahili rendering. | 8a40559 |
+| 2026-12-11 | Increment C: mobile parity (sort, EN/SW toggle persisted in SecureStore, availability check, save/report, saved section, a11y labels/live regions) + ENHANCEMENT-REPORT.md. | this commit |
 
 ## 6. How to run (once installed)
 

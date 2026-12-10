@@ -100,7 +100,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const mobileApi = {
   baseUrl: BASE_URL,
-  search(params: { q?: string; category?: string; limit?: number }) {
+  search(params: { q?: string; category?: string; sort?: string; limit?: number }) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') qs.set(k, String(v));
     return request<{ items: MobileListing[]; meta: { total: number } }>(`/listings?${qs.toString()}`);
@@ -129,5 +129,26 @@ export const mobileApi = {
   },
   myBookings() {
     return request<Array<{ id: string; status: string; startsAt: string; endsAt: string; totalMinor: string; currency: string }>>('/me/bookings');
+  },
+  offerAvailability(offerId: string) {
+    return request<{ managed: boolean; bookedRanges: Array<{ startsAt: string; endsAt: string; status: string }> }>(`/offers/${offerId}/availability`);
+  },
+  saveListing(listingId: string) {
+    return request(`/listings/${listingId}/save`, { method: 'POST' });
+  },
+  unsaveListing(listingId: string) {
+    return request(`/listings/${listingId}/save`, { method: 'DELETE' });
+  },
+  mySaved() {
+    return request<MobileListing[]>('/listings/mine/saved');
+  },
+  reportListing(listingId: string, reason: string, details?: string) {
+    return request<{ id: string; status: string }>(`/listings/${listingId}/report`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, details }),
+    });
+  },
+  recordView(listingId: string) {
+    return request(`/listings/${listingId}/view`, { method: 'POST' });
   },
 };

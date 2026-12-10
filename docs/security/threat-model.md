@@ -21,6 +21,11 @@ Summary of controls implemented in code; gaps map to open ADRs — never silentl
 | E.164 phone normalization | ID-006 | domain phone |
 | Precise verification claims only | TRU-003/004 | domain taxonomy + decision enum |
 | CI secret scanning | §12.1 | gitleaks in `.github/workflows/ci.yml` |
+| Sanitized client errors (no SQL/driver/stack leakage) | §13.3, Directive §9/§13 | `ApiExceptionFilter` — internals logged server-side by correlationId |
+| Security headers + 1MB body cap | §12.1 | `main.ts` (nosniff, DENY framing, referrer/permissions policy) |
+| Ownership-checked reads (booking/deal/verification 404s for strangers) | §3.2, Scenario G | `getBookingForPrincipal`, `getDealForPrincipal`, `getCaseForPrincipal` |
+| Public listing tombstone (non-published never fully exposed) | MKT-007 | `getListingBySlugOrId` |
+| Upload-intent quarantine (§9.2) | §9.2 | media intents → `quarantined` pending worker validation |
 
 ## Known gaps (tracked, not hidden)
 - **ADR-002**: production IdP (OIDC, MFA, phone OTP) not yet selected — dev adapter is disabled in production builds. MFA enforcement lands with the IdP.

@@ -5,7 +5,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { clearSession, getSessionUser, mobileApi, type SessionUser } from '../lib/api';
+import { Link } from 'expo-router';
+import { clearSession, getSessionUser, mobileApi, type MobileListing, type SessionUser } from '../lib/api';
+import { STRINGS, getLocale, type Locale } from '../lib/i18n';
 
 interface BookingRow {
   id: string;
@@ -20,21 +22,29 @@ export default function AccountScreen() {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [bookings, setBookings] = useState<BookingRow[]>([]);
+  const [saved, setSaved] = useState<MobileListing[]>([]);
+  const [locale, setLocaleState] = useState<Locale>('en');
+  const t = STRINGS[locale];
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setError(null);
     try {
-      const u = await getSessionUser();
+      const [u, loc] = await Promise.all([getSessionUser(), getLocale()]);
+      setLocaleState(loc);
       setUser(u);
       if (!u) {
         router.replace('/login');
         return;
       }
-      const rows = await mobileApi.myBookings();
+      const [rows, savedRows] = await Promise.all([
+        mobileApi.myBookings(),
+        mobileApi.mySaved().catch(() => [] as MobileListing[]),
+      ]);
       setBookings(rows);
+      setSaved(savedRows);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load bookings');
     } finally {
@@ -56,14 +66,28 @@ export default function AccountScreen() {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} />}
     >
-      <Text style={styles.title}>My SpaceCadet</Text>
+      <Text style={styles.title}>{t.mySpace}</Text>
       <Text style={styles.sub}>{user.displayName} · {user.email}</Text>
 
-      {error ? <Text style={styles.error} role="alert">{error}</Text> : null}
+      {error ? <Text style={styles.error} accessibilityLiveRegion="assertive">{error}</Text> : null}
 
-      <Text style={styles.heading}>Your bookings</Text>
+      <Text style={styles.heading}>{t.savedListings}</Text>
+      {saved.length === 0 ? (
+        <Text style={styles.empty}>{t.noSaved}</Text>
+      ) : (
+        saved.map((s) => (
+          <Link key={s.id} href={`/listing/${s.slug ?? s.id}`} asChild>
+            <Pressable style={styles.card} accessibilityRole="link" accessibilityLabel={s.title}>
+              <Text style={styles.status} numberOfLines={1}>{s.title}</Text>
+              <Text style={styles.meta}>{s.categorySlug.replace(/-/g, ' ')}</Text>
+            </Pressable>
+          </Link>
+        ))
+      )}
+
+      <Text style={styles.heading}>{t.yourBookings}</Text>
       {bookings.length === 0 ? (
-        <Text style={styles.empty}>No bookings yet. Holds appear here with live status and price snapshots.</Text>
+        <Text style={styles.empty}>{t.noBookings}</Text>
       ) : (
         bookings.map((b) => (
           <View key={b.id} style={styles.card}>
@@ -84,7 +108,7 @@ export default function AccountScreen() {
         }}
         accessibilityRole="button"
       >
-        <Text style={styles.signOutText}>Sign out</Text>
+        <Text style={styles.signOutText}>{t.signOut}</Text>
       </Pressable>
     </ScrollView>
   );

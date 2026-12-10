@@ -15,6 +15,13 @@ import {
 } from 'react-native';
 import { Link } from 'expo-router';
 import { mobileApi, type MobileListing } from '../lib/api';
+import { STRINGS, getLocale, setLocale as persistLocale, type Locale } from '../lib/i18n';
+
+const SORTS = [
+  { key: 'newest', en: 'Newest', sw: 'Mpya' },
+  { key: 'price_asc', en: 'Price ↑', sw: 'Bei ↑' },
+  { key: 'price_desc', en: 'Price ↓', sw: 'Bei ↓' },
+];
 
 const CATEGORIES = [
   { slug: '', label: 'All' },
@@ -54,19 +61,26 @@ export default function ExploreScreen() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
+  const [sort, setSort] = useState('newest');
+  const [locale, setLocaleState] = useState<Locale>('en');
+  const t = STRINGS[locale];
+
+  useEffect(() => {
+    void getLocale().then(setLocaleState);
+  }, []);
 
   const load = useCallback(async () => {
-    setError(null);
     try {
-      const res = await mobileApi.search({ q: query || undefined, category: category || undefined, limit: 20 });
+      const res = await mobileApi.search({ q: query || undefined, category: category || undefined, sort, limit: 20 });
       setListings(res.items);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load listings');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [query, category]);
+  }, [query, category, sort]);
 
   useEffect(() => {
     void load();
@@ -75,18 +89,36 @@ export default function ExploreScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.hero}>
-        <Text style={styles.heroTitle}>Find it. Rent it. Buy it. Sell it.</Text>
-        <Text style={styles.heroSub}>Mwanza, Tanzania · prices in TZS with units shown</Text>
+        <View style={styles.heroRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.heroTitle}>{t.tagline}</Text>
+            <Text style={styles.heroSub}>Mwanza, Tanzania · prices in TZS with units shown</Text>
+          </View>
+          <View style={styles.langToggle} accessibilityRole="radiogroup" accessibilityLabel="Language">
+            {(['en', 'sw'] as Locale[]).map((l) => (
+              <Pressable
+                key={l}
+                onPress={() => { void persistLocale(l); setLocaleState(l); }}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: locale === l }}
+                accessibilityLabel={l === 'en' ? 'English' : 'Kiswahili'}
+                style={[styles.langBtn, locale === l ? styles.langBtnActive : null]}
+              >
+                <Text style={[styles.langBtnText, locale === l ? styles.langBtnTextActive : null]}>{l.toUpperCase()}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
       </View>
 
       <TextInput
         style={styles.input}
-        placeholder="Search stays, land, cars…"
+        placeholder={t.searchPlaceholder}
         value={query}
         onChangeText={setQuery}
         onSubmitEditing={load}
         returnKeyType="search"
-        accessibilityLabel="Search listings"
+        accessibilityLabel={t.search}
       />
 
       <View style={styles.chips}>
@@ -97,25 +129,44 @@ export default function ExploreScreen() {
             style={[styles.chip, category === c.slug ? styles.chipActive : null]}
             accessibilityRole="button"
             accessibilityState={{ selected: category === c.slug }}
+            accessibilityLabel={c.label}
           >
             <Text style={[styles.chipText, category === c.slug ? styles.chipTextActive : null]}>{c.label}</Text>
           </Pressable>
         ))}
       </View>
 
+      <View style={styles.chips} accessibilityLabel={t.sortLabel}>
+        {SORTS.map((s) => (
+          <Pressable
+            key={s.key}
+            onPress={() => setSort(s.key)}
+            style={[styles.chip, sort === s.key ? styles.chipActive : null]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: sort === s.key }}
+            accessibilityLabel={locale === 'sw' ? s.sw : s.en}
+          >
+            <Text style={[styles.chipText, sort === s.key ? styles.chipTextActive : null]}>{locale === 'sw' ? s.sw : s.en}</Text>
+          </Pressable>
+        ))}
+      </View>
+
       {loading ? (
-        <ActivityIndicator size="large" color="#0e7c7b" style={styles.loader} accessibilityLabel="Loading listings" />
+        <View accessibilityLabel="Loading listings">
+          <ActivityIndicator size="large" color="#0e7c7b" style={styles.loader} />
+          <Text style={styles.loadingText}>{locale === 'sw' ? 'Inapakia…' : 'Loading…'}</Text>
+        </View>
       ) : error ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>{error}</Text>
-          <Pressable style={styles.retry} onPress={load} accessibilityRole="button">
-            <Text style={styles.retryText}>Retry</Text>
+          <Pressable style={styles.retry} onPress={load} accessibilityRole="button" accessibilityLabel={t.retry}>
+            <Text style={styles.retryText}>{t.retry}</Text>
           </Pressable>
         </View>
       ) : listings.length === 0 ? (
         <View style={styles.empty}>
-          <Text style={styles.emptyTitle}>No published listings match</Text>
-          <Text style={styles.emptySub}>Try a different category — nightly and monthly prices are never mixed.</Text>
+          <Text style={styles.emptyTitle}>{t.noResults}</Text>
+          <Text style={styles.emptySub}>{t.noResultsHint}</Text>
         </View>
       ) : (
         <FlatList
@@ -142,8 +193,8 @@ export default function ExploreScreen() {
       )}
 
       <View style={styles.footerNav}>
-        <Link href="/login" style={styles.footerLink}>Sign in</Link>
-        <Link href="/account" style={styles.footerLink}>My SpaceCadet</Link>
+        <Link href="/login" style={styles.footerLink} accessibilityLabel={t.signIn}>{t.signIn}</Link>
+        <Link href="/account" style={styles.footerLink} accessibilityLabel={t.mySpace}>{t.mySpace}</Link>
       </View>
     </View>
   );
@@ -152,6 +203,13 @@ export default function ExploreScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fbfaf7', padding: 16 },
   hero: { backgroundColor: '#0b2a4a', borderRadius: 16, padding: 18, marginBottom: 14 },
+  heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  langToggle: { flexDirection: 'row', borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)', borderRadius: 8, overflow: 'hidden' },
+  langBtn: { paddingVertical: 6, paddingHorizontal: 10 },
+  langBtnActive: { backgroundColor: '#e8a33d' },
+  langBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 12 },
+  langBtnTextActive: { color: '#0b2a4a' },
+  loadingText: { textAlign: 'center', color: '#64748b', marginTop: 8 },
   heroTitle: { color: '#ffffff', fontSize: 22, fontWeight: '800' },
   heroSub: { color: '#cbd5e1', marginTop: 4, fontSize: 13 },
   input: { backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#cfd6dd', borderRadius: 10, padding: 12, fontSize: 16 },
