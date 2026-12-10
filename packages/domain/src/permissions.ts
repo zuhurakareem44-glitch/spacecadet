@@ -123,7 +123,7 @@ export const STAFF_PERMISSIONS: Readonly<Record<PlatformStaffRole, readonly Perm
   verification_reviewer: ['verification.review', 'verification.access_evidence', 'audit.view'],
   moderator: ['moderation.review', 'listing.moderate', 'audit.view'],
   support_agent: ['support.manage', 'audit.view'],
-  finance_operator: ['payment.view', 'payment.reconcile', 'finance.view', 'audit.view'],
+  finance_operator: ['payment.view', 'payment.refund', 'payment.reconcile', 'finance.view', 'audit.view'],
   // Platform administrator: role/policy configuration only in combination with
   // permission checks + MFA; every action audited (§3.2, OPS-008).
   platform_administrator: [
@@ -133,6 +133,8 @@ export const STAFF_PERMISSIONS: Readonly<Record<PlatformStaffRole, readonly Perm
     'support.manage',
     'audit.view',
     'finance.view',
+    'payment.refund',
+    'platform.admin',
   ],
 };
 

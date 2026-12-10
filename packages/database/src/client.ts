@@ -14,6 +14,15 @@ import * as schema from './schema/index.js';
 
 export type SpaceCadetDb = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>;
 
+/**
+ * Transaction-scoped handle. Services use this inside `db.transaction(...)`
+ * callbacks so both drivers type-check without union-call gymnastics.
+ */
+export type SpaceCadetTx = (
+  | Parameters<Parameters<NodePgDatabase<typeof schema>['transaction']>[0]>[0]
+  | Parameters<Parameters<PgliteDatabase<typeof schema>['transaction']>[0]>[0]
+);
+
 export interface DbHandle {
   readonly db: SpaceCadetDb;
   readonly kind: 'postgres' | 'pglite';

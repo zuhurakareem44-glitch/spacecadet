@@ -29,6 +29,8 @@ export const assetTypeEnum = pgEnum('asset_type', [
   'other',
 ]);
 
+export type AssetType = (typeof assetTypeEnum.enumValues)[number];
+
 export const assetLifecycleEnum = pgEnum('asset_lifecycle', [
   'active',
   'archived',
