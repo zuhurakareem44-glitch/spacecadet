@@ -70,9 +70,32 @@ export class CrmService {
     });
     const conversationId = randomUUID();
     await this.db.insert(conversations).values({ id: conversationId, enquiryId: id });
-    await this.db.insert(conversationParticipants).values([
-      { id: randomUUID(), conversationId, userId: principal.userId, role: 'participant' },
-    ]);
+    // BOTH sides join the conversation: the customer, plus the responsible
+    // selling party so it can reply (CRM-002/004). Without the seller row,
+    // sellers could never read or answer — a core-flow break found in audit.
+    const participants: Array<{ id: string; conversationId: string; userId: string | null; partyId: string | null; role: string }> = [
+      { id: randomUUID(), conversationId, userId: principal.userId, partyId: null, role: 'participant' },
+      { id: randomUUID(), conversationId, userId: null, partyId: listing.representedPartyId, role: 'participant' },
+    ];
+    // Also add the party's active members as user-participants so individual
+    // sellers (party members) can reply directly.
+    const { partyMemberships } = await import('@spacecadet/database');
+    const memberRows = await this.db
+      .select()
+      .from(partyMemberships)
+      .where(eq(partyMemberships.partyId, listing.representedPartyId));
+    for (const member of memberRows) {
+      if (member.status === 'active') {
+        participants.push({
+          id: randomUUID(),
+          conversationId,
+          userId: member.userId,
+          partyId: listing.representedPartyId,
+          role: 'participant',
+        });
+      }
+    }
+    await this.db.insert(conversationParticipants).values(participants);
     void this.audit.record({
       actorUserId: principal.userId,
       action: 'enquiry.created',
@@ -132,14 +155,18 @@ export class CrmService {
   }
 
   async listConversations(principal: Principal) {
-    const parts = await this.db
-      .select()
-      .from(conversationParticipants)
-      .where(eq(conversationParticipants.userId, principal.userId));
-    const ids = parts.map((p) => p.conversationId);
-    if (ids.length === 0) return [];
+    const all = await this.db.select().from(conversationParticipants);
+    const myPartyIds = new Set(
+      principal.memberships.filter((m) => m.status === 'active').map((m) => m.partyId),
+    );
+    const ids = new Set(
+      all
+        .filter((p) => p.userId === principal.userId || (p.partyId !== null && myPartyIds.has(p.partyId)))
+        .map((p) => p.conversationId),
+    );
+    if (ids.size === 0) return [];
     const rows = await this.db.select().from(conversations);
-    return rows.filter((c) => ids.includes(c.id));
+    return rows.filter((c) => ids.has(c.id));
   }
 
   async requestViewing(
@@ -183,16 +210,17 @@ export class CrmService {
   }
 
   private async assertParticipant(principal: Principal, conversationId: string): Promise<void> {
-    const rows = await this.db
+    const all = await this.db
       .select()
       .from(conversationParticipants)
-      .where(
-        and(
-          eq(conversationParticipants.conversationId, conversationId),
-          eq(conversationParticipants.userId, principal.userId),
-        ),
-      );
-    if (rows.length === 0) {
+      .where(eq(conversationParticipants.conversationId, conversationId));
+    const mine = all.some((p) => p.userId === principal.userId);
+    // Party-level participation: any active member of the seller party row.
+    const partyIds = new Set(all.flatMap((p) => (p.partyId ? [p.partyId] : [])));
+    const viaParty = principal.memberships.some(
+      (m) => m.status === 'active' && partyIds.has(m.partyId),
+    );
+    if (!mine && !viaParty) {
       const isSupport = principal.staffRoles.includes('support_agent') || principal.staffRoles.includes('platform_administrator');
       if (!isSupport) throw errors.forbidden('You are not a participant in this conversation');
     }

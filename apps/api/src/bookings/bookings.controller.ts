@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Post, Req, Inject } from '@nestjs/common';
+import { Public } from '../common/public.decorator.js';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -35,9 +36,16 @@ export class BookingsController {
     });
   }
 
+  @Get('offers/:offerId/availability')
+  @Public()
+  @ApiOperation({ summary: 'Reserved date ranges for a managed-booking offer' })
+  availability(@Param('offerId') offerId: string) {
+    return this.bookings.getOfferAvailability(offerId);
+  }
+
   @Get('bookings/:id')
-  get(@Param('id') id: string) {
-    return this.bookings.getBooking(id);
+  get(@CurrentPrincipal() principal: Principal, @Param('id') id: string) {
+    return this.bookings.getBookingForPrincipal(principal, id);
   }
 
   @Get('me/bookings')

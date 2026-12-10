@@ -7,7 +7,7 @@
  */
 import { Injectable, Inject } from '@nestjs/common';
 import { DB_HANDLE } from '../database/database.module.js';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { SpaceCadetDb } from '@spacecadet/database';
 import {
@@ -248,12 +248,221 @@ export class ListingsService {
     return this.transition(principal, listing, 'moderation_hold', reasonCode);
   }
 
-  async getListingBySlugOrId(idOrSlug: string) {
+  /**
+   * Public detail read (Directive §9): strangers only ever see PUBLISHED
+   * listings in full. Non-published records return a minimal tombstone
+   * (id + status) so pages can render an honest "unavailable" state without
+   * leaking drafts, rejected content, or moderation details. Owners/staff
+   * may pass their principal to see their own listing in full.
+   */
+  async getListingBySlugOrId(idOrSlug: string, principal?: Principal) {
     const byId = await this.db.select().from(listings).where(eq(listings.id, idOrSlug)).catch(() => []);
     const rows = byId.length > 0 ? byId : await this.db.select().from(listings).where(eq(listings.slug, idOrSlug));
     const found = rows[0];
     if (!found) throw errors.notFound('Listing');
-    return this.getListing(found.id);
+    const full = await this.getListing(found.id);
+    const canSeeFull =
+      found.status === 'published' ||
+      (principal !== undefined &&
+        (principal.memberships.some((m) => m.partyId === found.representedPartyId && m.status === 'active') ||
+          principal.staffRoles.length > 0 ||
+          principal.userId === found.createdByUserId));
+    if (!canSeeFull) {
+      return {
+        id: found.id,
+        slug: found.slug,
+        status: found.status,
+        title: 'Listing unavailable',
+        description: '',
+        categorySlug: found.categorySlug,
+        countryCode: found.countryCode,
+        locale: found.locale,
+        publishedAt: found.publishedAt,
+        offers: [],
+        media: [],
+        asset: null,
+        restricted: true,
+      };
+    }
+    return full;
+  }
+
+  /** Record a view for signed-in users (recently-viewed, Directive §3.3). */
+  async recordView(principal: Principal, listingId: string): Promise<void> {
+    const { listingViews } = await import('@spacecadet/database');
+    const existing = await this.db
+      .select()
+      .from(listingViews)
+      .where(and(eq(listingViews.userId, principal.userId), eq(listingViews.listingId, listingId)));
+    if (existing.length > 0) {
+      await this.db.update(listingViews).set({ lastViewedAt: new Date() }).where(eq(listingViews.id, existing[0]!.id));
+    } else {
+      await this.db.insert(listingViews).values({ userId: principal.userId, listingId });
+    }
+  }
+
+  async listRecentViews(principal: Principal, limit = 12) {
+    const { listingViews } = await import('@spacecadet/database');
+    const rows = await this.db
+      .select()
+      .from(listingViews)
+      .where(eq(listingViews.userId, principal.userId))
+      .orderBy(desc(listingViews.lastViewedAt))
+      .limit(limit);
+    const detailed = [];
+    for (const row of rows) {
+      const listing = await this.getListingBySlugOrId(row.listingId, principal).catch(() => null);
+      if (listing) detailed.push({ ...listing, lastViewedAt: row.lastViewedAt });
+    }
+    return detailed;
+  }
+
+  /** Related listings: same category, published, excluding self (§3.3). */
+  async relatedListings(listingId: string, limit = 4) {
+    const self = await this.mustGetListing(listingId);
+    const rows = await this.db
+      .select()
+      .from(listings)
+      .where(and(eq(listings.status, 'published'), eq(listings.categorySlug, self.categorySlug)))
+      .limit(12);
+    const others = rows.filter((r) => r.id !== listingId).slice(0, limit);
+    const detailed = await Promise.all(others.map((r) => this.getListing(r.id)));
+    return detailed;
+  }
+
+  /** File a report against a listing (Directive §5 — complaints pipeline). */
+  async reportListing(principal: Principal, listingId: string, input: { reason: string; details?: string }) {
+    await this.mustGetListing(listingId);
+    const { listingReports } = await import('@spacecadet/database');
+    const id = randomUUID();
+    await this.db.insert(listingReports).values({
+      id,
+      listingId,
+      reporterUserId: principal.userId,
+      reason: input.reason,
+      details: input.details ?? null,
+      status: 'open',
+    });
+    void this.audit.record({
+      actorUserId: principal.userId,
+      action: 'listing.reported',
+      resourceKind: 'listing',
+      resourceId: listingId,
+      after: { reason: input.reason },
+    });
+    return { id, listingId, status: 'open' };
+  }
+
+  /**
+   * Upload intent (SPEC §9.2): server-issued, single-object, short-lived.
+   * The client then uploads directly to R2 with the returned key; completion
+   * is verified server-side and the object enters quarantine. Private
+   * evidence NEVER flows through this path (§9.1 separation).
+   */
+  async createMediaIntent(
+    principal: Principal,
+    listingId: string,
+    input: { contentType: string; sizeBytes: number },
+  ) {
+    const listing = await this.mustGetListing(listingId);
+    this.authorization.requireOrganizationPermission(principal, listing.representedPartyId, 'listing.edit', {
+      resourceKind: 'listing',
+      resourceId: listingId,
+    });
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+    if (!allowed.includes(input.contentType)) {
+      throw errors.validation(`Unsupported image type ${input.contentType}. Use JPEG, PNG, WebP or AVIF.`);
+    }
+    const MAX_BYTES = 15 * 1024 * 1024;
+    if (input.sizeBytes > MAX_BYTES) {
+      throw errors.validation('Image exceeds the 15MB upload limit');
+    }
+    const id = randomUUID();
+    const ext = input.contentType.split('/')[1] ?? 'jpg';
+    const objectKey = `listings/${listingId}/uploads/${id}.${ext}`;
+    await this.db.insert(listingMedia).values({
+      id,
+      listingId,
+      objectKey,
+      mediaType: 'image',
+      moderationState: 'pending_processing',
+      processingState: 'intent_pending',
+      uploadedByUserId: principal.userId,
+      declaredContentType: input.contentType,
+      declaredSizeBytes: input.sizeBytes,
+    });
+    void this.audit.record({
+      actorUserId: principal.userId,
+      action: 'media.intent_created',
+      resourceKind: 'listing_media',
+      resourceId: id,
+      after: { contentType: input.contentType, sizeBytes: input.sizeBytes },
+    });
+    return {
+      mediaId: id,
+      objectKey,
+      uploadUrl: null, // presigned URL issued by the storage adapter (ADR-009)
+      expiresInSeconds: 600,
+      instructions: 'Upload the image directly to storage under this exact objectKey, then call POST /media/:id/complete.',
+    };
+  }
+
+  async completeMedia(principal: Principal, mediaId: string, input: { checksumSha256?: string; sizeBytes?: number }) {
+    const rows = await this.db.select().from(listingMedia).where(eq(listingMedia.id, mediaId));
+    const media = rows[0];
+    if (!media) throw errors.notFound('Media');
+    if (media.uploadedByUserId !== principal.userId) {
+      throw errors.forbidden('Only the uploader can complete this upload');
+    }
+    await this.db
+      .update(listingMedia)
+      .set({
+        processingState: 'quarantined', // worker validates signature/scan before approval (§9.2)
+        ...(input.checksumSha256 ? { checksumSha256: input.checksumSha256 } : {}),
+      })
+      .where(eq(listingMedia.id, mediaId));
+    void this.audit.record({
+      actorUserId: principal.userId,
+      action: 'media.completed',
+      resourceKind: 'listing_media',
+      resourceId: mediaId,
+    });
+    return { mediaId, processingState: 'quarantined' };
+  }
+
+  /** All listings (any status) represented by the principal's organizations. */
+  async listMine(principal: Principal) {
+    const partyIds = principal.memberships.filter((m) => m.status === 'active').map((m) => m.partyId);
+    if (partyIds.length === 0) return [];
+    const rows = await this.db
+      .select()
+      .from(listings)
+      .where(inArray(listings.representedPartyId, partyIds))
+      .orderBy(desc(listings.createdAt));
+    const detailed = await Promise.all(rows.map((r) => this.getListing(r.id)));
+    return detailed;
+  }
+
+  /** Seller dashboard aggregates (Directive §4.4) — own party only. */
+  async sellerStats(principal: Principal) {
+    const partyIds = principal.memberships.filter((m) => m.status === 'active').map((m) => m.partyId);
+    if (partyIds.length === 0) return { listingsByStatus: {}, totalListings: 0 };
+    const rows = await this.db
+      .select()
+      .from(listings)
+      .where(inArray(listings.representedPartyId, partyIds));
+    const byStatus: Record<string, number> = {};
+    for (const r of rows) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+    const { bookings: bookingsTable, enquiries: enquiriesTable } = await import('@spacecadet/database');
+    const myBookings = await this.db.select().from(bookingsTable).where(inArray(bookingsTable.sellerPartyId, partyIds));
+    const myEnquiries = await this.db.select().from(enquiriesTable).where(inArray(enquiriesTable.assignedPartyId, partyIds));
+    return {
+      totalListings: rows.length,
+      listingsByStatus: byStatus,
+      activeBookings: myBookings.filter((b) => ['held', 'pending_payment', 'confirmed', 'in_progress'].includes(b.status)).length,
+      completedBookings: myBookings.filter((b) => b.status === 'completed').length,
+      openEnquiries: myEnquiries.filter((e) => !['closed_won', 'closed_lost', 'spam'].includes(e.status)).length,
+    };
   }
 
   async getListing(listingId: string) {

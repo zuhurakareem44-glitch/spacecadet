@@ -28,6 +28,22 @@ async function bootstrap(): Promise<void> {
     credentials: true,
   });
 
+  // Security headers + body limits (Directive §9). JSON APIs don't need
+  // X-Frame (no clickjacking surface for JSON), but nosniff + no-store on
+  // auth-adjacent responses is cheap insurance; bodies are capped.
+  const expressApp = app.getHttpAdapter().getInstance() as {
+    use: (fn: (req: unknown, res: Record<string, (n: string, v: string) => void>, next: () => void) => void) => void;
+  };
+  expressApp.use((_req: unknown, res: Record<string, (n: string, v: string) => void>, next: () => void) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('X-Frame-Options', 'DENY');
+    res.set('Referrer-Policy', 'no-referrer');
+    res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+  app.useBodyParser('json', { limit: '1mb' });
+  app.useBodyParser('urlencoded', { limit: '64kb', extended: true });
+
   app.setGlobalPrefix('api/v1');
 
   const config = new DocumentBuilder()

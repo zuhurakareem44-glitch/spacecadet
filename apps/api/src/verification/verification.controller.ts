@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Inject } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { errors } from '../common/errors.js';
 import { parseBody } from '../common/validation.js';
 import { CurrentPrincipal } from '../auth/principal.decorator.js';
 import type { Principal } from '../auth/auth.types.js';
@@ -44,13 +45,21 @@ export class VerificationController {
   }
 
   @Get('cases')
-  list() {
+  list(@CurrentPrincipal() principal: Principal) {
+    // Queue listing is reviewer/admin work (Directive §6); claimants use
+    // GET /cases/:id for their own case.
+    const allowed =
+      principal.staffRoles.includes('verification_reviewer') ||
+      principal.staffRoles.includes('platform_administrator');
+    if (!allowed) {
+      throw errors.forbidden('Verification queue requires reviewer access');
+    }
     return this.verification.listCases();
   }
 
   @Get('cases/:id')
-  get(@Param('id') id: string) {
-    return this.verification.getCase(id);
+  get(@CurrentPrincipal() principal: Principal, @Param('id') id: string) {
+    return this.verification.getCaseForPrincipal(principal, id);
   }
 
   @Post('cases/:id/evidence')

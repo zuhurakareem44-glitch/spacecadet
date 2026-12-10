@@ -150,6 +150,27 @@ export class DealsService {
       .orderBy(desc(negotiationOffers.createdAt));
   }
 
+  /** Participant-checked read (Scenario G): buyer/seller party members or staff. */
+  async getDealForPrincipal(principal: Principal, dealId: string) {
+    const rows = await this.db.select().from(deals).where(eq(deals.id, dealId));
+    const deal = rows[0];
+    if (!deal) throw errors.notFound('Deal');
+    const myPartyIds = new Set(principal.memberships.filter((m) => m.status === 'active').map((m) => m.partyId));
+    const isParty =
+      (deal.buyerPartyId !== null && myPartyIds.has(deal.buyerPartyId)) ||
+      (deal.sellerPartyId !== null && myPartyIds.has(deal.sellerPartyId));
+    // Enquiry linkage: the customer on the originating enquiry is a party too.
+    let isEnquiryCustomer = false;
+    if (deal.enquiryId) {
+      const eqRows = await this.db.select().from(enquiries).where(eq(enquiries.id, deal.enquiryId));
+      isEnquiryCustomer = eqRows[0]?.customerUserId === principal.userId;
+    }
+    if (!isParty && !isEnquiryCustomer && principal.staffRoles.length === 0) {
+      throw errors.notFound('Deal');
+    }
+    return this.getDeal(dealId);
+  }
+
   async getDeal(dealId: string) {
     const rows = await this.db.select().from(deals).where(eq(deals.id, dealId));
     const deal = rows[0];

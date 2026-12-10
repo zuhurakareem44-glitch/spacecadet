@@ -10,8 +10,9 @@ export class DiscoveryController {
 
   @Get('listings')
   @Public()
-  @ApiOperation({ summary: 'Public marketplace search (MKT-001/002)' })
+  @ApiOperation({ summary: 'Public marketplace search (MKT-001/002) — category-aware filters, sorting, unit-aware prices' })
   search(@Query() query: Record<string, string>) {
+    const num = (k: string) => (query[k] !== undefined && query[k] !== '' ? Number(query[k]) : undefined);
     return this.discovery.search({
       q: query['q'],
       category: query['category'],
@@ -21,9 +22,27 @@ export class DiscoveryController {
       maxPriceMinor: query['maxPriceMinor'],
       localitySlug: query['localitySlug'],
       countryCode: query['countryCode'],
-      limit: query['limit'] ? Number(query['limit']) : undefined,
-      offset: query['offset'] ? Number(query['offset']) : undefined,
+      sort: (query['sort'] as never) || undefined,
+      bedrooms: num('bedrooms'),
+      bathrooms: num('bathrooms'),
+      furnished: query['furnished'] || undefined,
+      guests: num('guests'),
+      minAreaSqm: num('minAreaSqm'),
+      maxAreaSqm: num('maxAreaSqm'),
+      vehicleMake: query['vehicleMake'] || undefined,
+      vehicleYearMin: num('vehicleYearMin'),
+      transmission: query['transmission'] || undefined,
+      condition: query['condition'] || undefined,
+      limit: num('limit'),
+      offset: num('offset'),
     });
+  }
+
+  @Get('search/suggestions')
+  @Public()
+  @ApiOperation({ summary: 'Autocomplete suggestions (titles + localities)' })
+  suggestions(@Query('q') q: string) {
+    return this.discovery.suggestions(q ?? '');
   }
 
   @Get('map/listings')

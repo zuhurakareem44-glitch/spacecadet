@@ -280,6 +280,51 @@ export class BookingsService {
     return count;
   }
 
+  /**
+   * Availability for an offer's asset (Directive §4.5): reserved ranges from
+   * active bookings (excluding expired holds) returned as ISO windows so the
+   * UI can disable taken dates. Public for managed-booking offers only —
+   * enquiry-only assets have no calendar to expose.
+   */
+  async getOfferAvailability(offerId: string) {
+    const { listingOffers: offersTable, listings: listingsTable } = await import('@spacecadet/database');
+    const offer = (await this.db.select().from(offersTable).where(eq(offersTable.id, offerId)))[0];
+    if (!offer) throw errors.notFound('Offer');
+    if (offer.transactionMode !== 'managed_booking') {
+      return { offerId, managed: false, bookedRanges: [] as Array<{ startsAt: Date; endsAt: Date }>, note: 'This offer does not take online bookings; contact the seller to arrange dates.' };
+    }
+    const listing = (await this.db.select().from(listingsTable).where(eq(listingsTable.id, offer.listingId)))[0];
+    if (!listing) throw errors.notFound('Listing');
+    const now = new Date();
+    const rows = await this.db.select().from(bookings).where(eq(bookings.assetId, listing.assetId));
+    const bookedRanges = rows
+      .filter((b) => {
+        if (!BOOKING_RESERVED_STATUSES.includes(b.status as BookingStatus)) return false;
+        if ((b.status === 'held' || b.status === 'pending_payment') && b.holdExpiresAt && b.holdExpiresAt.getTime() <= now.getTime()) return false;
+        return true;
+      })
+      .map((b) => ({ startsAt: b.startsAt, endsAt: b.endsAt, status: b.status }))
+      .sort((a, b2) => a.startsAt.getTime() - b2.startsAt.getTime());
+    return { offerId, managed: true, assetId: listing.assetId, bookedRanges };
+  }
+
+  /**
+   * Ownership-checked read (Directive §9/Scenario G): customer, seller-party
+   * member, or staff only; strangers get 404 (existence not disclosed).
+   */
+  async getBookingForPrincipal(principal: Principal, bookingId: string) {
+    const row = await this.getBookingRow(bookingId);
+    const isCustomer = row.customerUserId === principal.userId;
+    const isSellerParty = principal.memberships.some(
+      (m) => m.status === 'active' && m.partyId === row.sellerPartyId,
+    );
+    const isStaff = principal.staffRoles.length > 0;
+    if (!isCustomer && !isSellerParty && !isStaff) {
+      throw errors.notFound('Booking');
+    }
+    return this.serialize(row);
+  }
+
   async getBooking(bookingId: string) {
     return this.serialize(await this.getBookingRow(bookingId));
   }
@@ -336,7 +381,7 @@ export class BookingsService {
       resourceKind: 'booking',
       resourceId: bookingId,
     });
-    return this.getBooking(bookingId);
+    return this.getBookingForPrincipal(principal, bookingId);
   }
 
   private async getBookingRow(bookingId: string) {

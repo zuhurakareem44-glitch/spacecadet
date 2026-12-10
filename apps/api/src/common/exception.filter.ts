@@ -1,7 +1,9 @@
 /**
- * Global exception filter (SPEC §8.6): standardized error bodies with
+ * Global exception filter (SPEC §8.6, §13.3): standardized error bodies with
  * machine-readable codes and correlation IDs. Domain errors (invalid
- * transitions, conflicts) surface as 409; unknown errors are sanitized 500s.
+ * transitions, conflicts) surface as 409. **Unknown errors are NEVER echoed
+ * to clients** — driver/SQL/stack details go to the server log only, keyed
+ * by correlationId (Directive §9/§13: never expose stack traces or DB errors).
  */
 import {
   ArgumentsHost,
@@ -45,13 +47,16 @@ export class ApiExceptionFilter implements ExceptionFilter {
         message = exception.message;
       }
     } else if (exception instanceof Error) {
-      // Domain guard messages (e.g. booking conflict) are safe to surface.
-      if (/already has an active reservation|does not balance|refundable|not published/i.test(exception.message)) {
+      // Checked domain guard messages are safe to surface; everything else
+      // (SQL errors, driver text) stays server-side with the correlationId.
+      if (/already has an active reservation|does not balance|refundable|not published|exceeds refundable/i.test(exception.message)) {
         status = 409;
         code = 'CONFLICT';
         message = exception.message;
       } else {
-        message = exception.message;
+        status = 500;
+        code = 'INTERNAL_ERROR';
+        message = 'Something went wrong on our side. Please retry — quote the correlation ID if it persists.';
       }
     }
 

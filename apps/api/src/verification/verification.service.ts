@@ -181,6 +181,22 @@ export class VerificationService {
     return status ? rows.filter((r) => r.status === status) : rows;
   }
 
+  /**
+   * Participant-checked case read: the claimant, verification reviewers, or
+   * admins. Evidence metadata only — object keys never leave this API (§9.1).
+   */
+  async getCaseForPrincipal(principal: Principal, caseId: string) {
+    const rows = await this.db.select().from(verificationCases).where(eq(verificationCases.id, caseId));
+    const found = rows[0];
+    if (!found) throw errors.notFound('Verification case');
+    const isClaimant = found.userId === principal.userId;
+    const isReviewer =
+      principal.staffRoles.includes('verification_reviewer') ||
+      principal.staffRoles.includes('platform_administrator');
+    if (!isClaimant && !isReviewer) throw errors.notFound('Verification case');
+    return this.getCase(caseId);
+  }
+
   async getCase(caseId: string) {
     const rows = await this.db.select().from(verificationCases).where(eq(verificationCases.id, caseId));
     const found = rows[0];

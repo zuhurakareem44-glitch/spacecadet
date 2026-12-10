@@ -177,6 +177,12 @@ export const listingMedia = pgTable(
     checksumSha256: text('checksum_sha256'),
     widthPx: integer('width_px'),
     heightPx: integer('height_px'),
+    /** Upload-intent lifecycle (§9.2): intent issued → completed → quarantined.
+     *  processingState: intent_pending | uploaded | quarantined | approved | rejected */
+    processingState: text('processing_state').notNull().default('intent_pending'),
+    uploadedByUserId: uuid('uploaded_by_user_id').references(() => users.id),
+    declaredContentType: text('declared_content_type'),
+    declaredSizeBytes: integer('declared_size_bytes'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('listing_media_listing_idx').on(table.listingId)],
@@ -228,6 +234,26 @@ export const savedListings = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique('saved_listings_unique').on(table.userId, table.listingId)],
+);
+
+/** Recently-viewed listings per user (Directive §3.3): one row per
+ *  (user, listing), lastViewedAt refreshed on each detail view. */
+export const listingViews = pgTable(
+  'listing_views',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    listingId: uuid('listing_id')
+      .notNull()
+      .references(() => listings.id, { onDelete: 'cascade' }),
+    lastViewedAt: timestamp('last_viewed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('listing_views_unique').on(table.userId, table.listingId),
+    index('listing_views_user_idx').on(table.userId, table.lastViewedAt),
+  ],
 );
 
 export const bulkImportJobs = pgTable('bulk_import_jobs', {

@@ -64,8 +64,8 @@ export class DealsController {
   }
 
   @Get('deals/:id')
-  get(@Param('id') id: string) {
-    return this.deals.getDeal(id);
+  get(@CurrentPrincipal() principal: Principal, @Param('id') id: string) {
+    return this.deals.getDealForPrincipal(principal, id);
   }
 
   @Post('deals/:id/events')
