@@ -1,0 +1,12 @@
+{
+  "name": "SpaceCadet",
+  "short_name": "SpaceCadet",
+  "description": "Find it. Rent it. Buy it. Sell it. East Africa's asset marketplace — stays, property, land, vehicles, equipment.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b2a4a",
+  "theme_color": "#0b2a4a",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
