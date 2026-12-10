@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, formatPrice } from '../../lib/api';
 import { getSessionUser, getToken, isOpsUser } from '../../lib/session';
+import { toast, Toaster } from '../../components/Toast';
 
 export default function OpsPage() {
   const router = useRouter();
@@ -18,6 +19,7 @@ export default function OpsPage() {
   const [payments, setPayments] = useState<Array<{ id: string; amountMinor: string; currency: string; status: string }>>([]);
   const [journal, setJournal] = useState<Array<{ id: string; memo: string; lines: Array<{ side: string; amountMinor: string; currency: string }> }>>([]);
   const [audit, setAudit] = useState<Record<string, unknown>[]>([]);
+  const [reports, setReports] = useState<Awaited<ReturnType<typeof api.opsReports>>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const user = getSessionUser();
@@ -35,18 +37,20 @@ export default function OpsPage() {
     }
     (async () => {
       try {
-        const [l, v, p, j, a] = await Promise.all([
+        const [l, v, p, j, a, r] = await Promise.all([
           api.opsListings(token).catch(() => []),
           api.opsVerification(token).catch(() => []),
           api.opsPayments(token).catch(() => []),
           api.opsJournal(token).catch(() => []),
           api.opsAudit(token).catch(() => ({ items: [] })),
+          api.opsReports(token).catch(() => []),
         ]);
         setListings(l);
         setVerification(v);
         setPayments(p);
         setJournal(j);
         setAudit(a.items ?? []);
+        setReports(r);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load operations data');
       } finally {
@@ -61,8 +65,21 @@ export default function OpsPage() {
     try {
       await api.moderationHold(token, listingId, 'ops_review');
       setListings((prev) => prev.map((l) => (l['id'] === listingId ? { ...l, status: 'moderation_hold' } : l)));
+      toast('success', 'Listing hidden (history preserved).');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not hide listing');
+      toast('error', err instanceof Error ? err.message : 'Could not hide listing');
+    }
+  }
+
+  async function actOnReport(reportId: string, action: 'dismiss' | 'hide_listing' | 'reviewing') {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const res = await api.reportAction(token, reportId, action);
+      setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, status: res.status } : r)));
+      toast('success', `Report ${res.status}.`);
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not action report');
     }
   }
 
@@ -79,6 +96,7 @@ export default function OpsPage() {
 
   return (
     <div className="space-y-8">
+      <Toaster />
       <div>
         <h1 className="text-2xl font-bold text-[#0b2a4a]">SpaceCadet Operations</h1>
         <p className="text-sm text-slate-600">
@@ -87,6 +105,31 @@ export default function OpsPage() {
       </div>
 
       {error ? <p className="sc-card border-red-200 bg-red-50 p-4 text-red-800" role="alert">{error}</p> : null}
+
+      <section aria-labelledby="reports-heading">
+        <h2 id="reports-heading" className="font-semibold text-[#0b2a4a]">Reports &amp; complaints queue</h2>
+        {reports.length === 0 ? (
+          <p className="sc-card mt-3 p-4 text-slate-700">No open reports.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {reports.map((r) => (
+              <li key={r.id} className="sc-card flex flex-wrap items-center gap-3 p-3">
+                <div className="min-w-52 flex-1">
+                  <p className="font-medium">{r.reason}</p>
+                  <p className="text-sm text-slate-600">
+                    {r.details ?? '—'} · <span className="capitalize">{r.status.replace(/_/g, ' ')}</span> · {new Date(r.createdAt).toLocaleString()}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" className="sc-btn-ghost !min-h-9 text-sm" onClick={() => void actOnReport(r.id, 'reviewing')}>Reviewing</button>
+                  <button type="button" className="sc-btn-ghost !min-h-9 text-sm" onClick={() => void actOnReport(r.id, 'dismiss')}>Dismiss</button>
+                  <button type="button" className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50" onClick={() => void actOnReport(r.id, 'hide_listing')}>Hide listing</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section aria-labelledby="mod-heading">
         <h2 id="mod-heading" className="font-semibold text-[#0b2a4a]">Listing moderation queue</h2>

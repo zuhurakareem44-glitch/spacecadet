@@ -82,24 +82,94 @@ async function request<T>(
   return body as T;
 }
 
+export interface SearchParams {
+  q?: string;
+  category?: string;
+  transactionMode?: string;
+  priceUnit?: string;
+  minPriceMinor?: string;
+  maxPriceMinor?: string;
+  countryCode?: string;
+  localitySlug?: string;
+  sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'oldest';
+  bedrooms?: number;
+  bathrooms?: number;
+  furnished?: string;
+  guests?: number;
+  minAreaSqm?: number;
+  maxAreaSqm?: number;
+  vehicleMake?: string;
+  vehicleYearMin?: number;
+  transmission?: string;
+  condition?: string;
+  limit?: number;
+  offset?: number;
+}
+
 export const api = {
   baseUrl: BASE_URL,
-  searchListings(params: {
-    q?: string;
-    category?: string;
-    transactionMode?: string;
-    priceUnit?: string;
-    minPriceMinor?: string;
-    maxPriceMinor?: string;
-    countryCode?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<{ items: ListingSummary[]; meta: { total: number; limit: number; offset: number; hasMore: boolean } }> {
+  searchListings(params: SearchParams): Promise<{ items: ListingSummary[]; meta: { total: number; limit: number; offset: number; hasMore: boolean } }> {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined && v !== '') qs.set(k, String(v));
     }
     return request(`/listings?${qs.toString()}`);
+  },
+  suggestions(q: string): Promise<{ listings: Array<{ id: string; slug: string | null; title: string }>; localities: Array<{ slug: string; name: string }> }> {
+    return request(`/search/suggestions?q=${encodeURIComponent(q)}`);
+  },
+  offerAvailability(offerId: string): Promise<{ managed: boolean; bookedRanges: Array<{ startsAt: string; endsAt: string; status: string }>; note?: string }> {
+    return request(`/offers/${offerId}/availability`);
+  },
+  getRelated(listingId: string): Promise<ListingDetail[]> {
+    return request(`/listings/${listingId}/related`);
+  },
+  saveListing(token: string, listingId: string) {
+    return request(`/listings/${listingId}/save`, { method: 'POST', token });
+  },
+  unsaveListing(token: string, listingId: string) {
+    return request(`/listings/${listingId}/save`, { method: 'DELETE', token });
+  },
+  recordView(token: string, listingId: string) {
+    return request(`/listings/${listingId}/view`, { method: 'POST', token });
+  },
+  reportListing(token: string, listingId: string, reason: string, details?: string) {
+    return request<{ id: string; status: string }>(`/listings/${listingId}/report`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ reason, details }),
+    });
+  },
+  mySaved(token: string): Promise<ListingSummary[]> {
+    return request('/listings/mine/saved', { token });
+  },
+  myRecent(token: string): Promise<ListingSummary[]> {
+    return request('/listings/mine/recently-viewed', { token });
+  },
+  myListings(token: string): Promise<ListingSummary[]> {
+    return request('/listings/mine/listings', { token });
+  },
+  sellerStats(token: string): Promise<{ totalListings: number; listingsByStatus: Record<string, number>; activeBookings: number; completedBookings: number; openEnquiries: number }> {
+    return request('/listings/mine/stats', { token });
+  },
+  createMediaIntent(token: string, listingId: string, contentType: string, sizeBytes: number) {
+    return request<{ mediaId: string; objectKey: string; expiresInSeconds: number }>(`/listings/${listingId}/media-intents`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ contentType, sizeBytes }),
+    });
+  },
+  completeMedia(token: string, mediaId: string) {
+    return request(`/listings/media/${mediaId}/complete`, { method: 'POST', token, body: JSON.stringify({}) });
+  },
+  createListing(token: string, body: Record<string, unknown>) {
+    return request<ListingDetail>('/listings', { method: 'POST', token, body: JSON.stringify(body) });
+  },
+  addOffer(token: string, listingId: string, body: Record<string, unknown>) {
+    return request(`/listings/${listingId}/offers`, { method: 'POST', token, body: JSON.stringify(body) });
+  },
+  listingAction(token: string, listingId: string, action: 'submit' | 'publish' | 'pause') {
+    return request<ListingDetail>(`/listings/${listingId}/${action}`, { method: 'POST', token });
   },
   getListing(idOrSlug: string): Promise<ListingDetail> {
     return request(`/listings/${encodeURIComponent(idOrSlug)}`);
@@ -153,6 +223,16 @@ export const api = {
   },
   opsListings(token: string, status?: string) {
     return request<Record<string, unknown>[]>(`/ops/listings${status ? `?status=${status}` : ''}`, { token });
+  },
+  opsReports(token: string): Promise<Array<{ id: string; listingId: string; reason: string; details: string | null; status: string; createdAt: string }>> {
+    return request('/ops/reports', { token });
+  },
+  reportAction(token: string, reportId: string, action: 'dismiss' | 'hide_listing' | 'reviewing') {
+    return request<{ id: string; status: string }>(`/ops/reports/${reportId}/action`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ action }),
+    });
   },
   opsVerification(token: string) {
     return request<Record<string, unknown>[]>('/ops/verification-cases', { token });

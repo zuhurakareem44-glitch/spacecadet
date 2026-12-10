@@ -1,12 +1,20 @@
 @import "tailwindcss";
 
+/**
+ * SpaceCadet design tokens (Directive §3.1): one palette, one type scale,
+ * one radius system — components must not invent parallel values.
+ */
 @theme {
   --color-sc-navy: #0b2a4a;
+  --color-sc-navy-soft: #123a63;
   --color-sc-teal: #0e7c7b;
   --color-sc-teal-dark: #0a5e5d;
   --color-sc-sand: #f6f1e7;
   --color-sc-amber: #e8a33d;
   --color-sc-ink: #14202e;
+  --color-sc-line: #e7e2d6;
+  --color-sc-muted: #64748b;
+  --radius-card: 0.9rem;
   --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
@@ -14,15 +22,33 @@ body {
   background: #fbfaf7;
   color: var(--color-sc-ink);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
+/* Cards */
 .sc-card {
   background: #ffffff;
-  border: 1px solid #e7e2d6;
-  border-radius: 0.9rem;
+  border: 1px solid var(--color-sc-line);
+  border-radius: var(--radius-card);
   box-shadow: 0 1px 2px rgba(11, 42, 74, 0.05);
 }
+.sc-card-hover {
+  transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+.sc-card-hover:hover {
+  border-color: var(--color-sc-teal);
+  box-shadow: 0 6px 18px rgba(11, 42, 74, 0.1);
+  transform: translateY(-1px);
+}
 
+/* Forms — visible focus is non-negotiable (Directive §12) */
+.sc-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-sc-navy);
+  margin-bottom: 0.3rem;
+}
 .sc-input {
   width: 100%;
   border: 1px solid #cfd6dd;
@@ -30,36 +56,102 @@ body {
   padding: 0.55rem 0.75rem;
   font-size: 0.95rem;
   background: #ffffff;
+  min-height: 44px; /* touch target */
 }
-
-.sc-input:focus {
-  outline: 2px solid var(--color-sc-teal);
+.sc-input:focus-visible {
+  outline: 3px solid var(--color-sc-teal);
   outline-offset: 1px;
+  border-color: var(--color-sc-teal);
+}
+.sc-hint {
+  font-size: 0.8rem;
+  color: var(--color-sc-muted);
+  margin-top: 0.25rem;
 }
 
+/* Buttons */
 .sc-btn-primary {
   background: var(--color-sc-teal);
   color: #ffffff;
   border-radius: 0.6rem;
-  padding: 0.6rem 1.1rem;
+  padding: 0.65rem 1.15rem;
   font-weight: 600;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  transition: background 0.12s ease;
 }
+.sc-btn-primary:hover { background: var(--color-sc-teal-dark); }
+.sc-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+.sc-btn-primary:focus-visible { outline: 3px solid var(--color-sc-navy); outline-offset: 2px; }
 
-.sc-btn-primary:hover {
-  background: var(--color-sc-teal-dark);
+.sc-btn-ghost {
+  border: 1px solid #cfd6dd;
+  background: #ffffff;
+  border-radius: 0.6rem;
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
+.sc-btn-ghost:hover { border-color: var(--color-sc-teal); color: var(--color-sc-teal-dark); }
+.sc-btn-ghost:focus-visible { outline: 3px solid var(--color-sc-teal); outline-offset: 1px; }
 
-.sc-btn-primary:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
+/* Badges & chips */
 .sc-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
   border-radius: 999px;
-  padding: 0.15rem 0.6rem;
-  font-size: 0.75rem;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.sc-badge-book { background: var(--color-sc-teal); color: #fff; }
+.sc-badge-offer { background: var(--color-sc-amber); color: var(--color-sc-navy); }
+.sc-badge-enquiry { background: #e2e8f0; color: #334155; }
+.sc-badge-status { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+
+.sc-chip {
+  border: 1px solid var(--color-sc-teal);
+  color: var(--color-sc-teal-dark);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.85rem;
   font-weight: 600;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+}
+.sc-chip[aria-pressed="true"] { background: var(--color-sc-teal); color: #fff; }
+.sc-chip:focus-visible { outline: 3px solid var(--color-sc-navy); outline-offset: 1px; }
+
+/* Skeleton shimmer (Directive §15 loading states) */
+@keyframes sc-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.sc-skeleton {
+  background: linear-gradient(90deg, #ece7da 25%, #f6f1e7 50%, #ece7da 75%);
+  background-size: 800px 100%;
+  animation: sc-shimmer 1.4s infinite linear;
+  border-radius: 0.5rem;
+}
+
+/* Toasts */
+@keyframes sc-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sc-toast { animation: sc-toast-in 0.18s ease-out; }
+
+/* Respect reduced motion (Directive §12) */
+@media (prefers-reduced-motion: reduce) {
+  .sc-card-hover, .sc-toast { animation: none; transition: none; }
+  .sc-skeleton { animation: none; }
 }

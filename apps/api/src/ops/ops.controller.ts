@@ -149,4 +149,38 @@ export class OpsController {
     this.authorization.requireStaffPermission(principal, 'support.manage', { resourceKind: 'enquiries' });
     return this.db.select().from(enquiries).orderBy(desc(enquiries.createdAt)).limit(100);
   }
+
+  @Get('reports')
+  async reportsQueue(@CurrentPrincipal() principal: Principal) {
+    this.authorization.requireStaffPermission(principal, 'moderation.review', { resourceKind: 'listing_reports' });
+    const { listingReports } = await import('@spacecadet/database');
+    const rows = await this.db.select().from(listingReports).orderBy(desc(listingReports.createdAt)).limit(100);
+    return rows.map((r) => ({ ...r, createdAt: r.createdAt }));
+  }
+
+  @Post('reports/:id/action')
+  async reportAction(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.authorization.requireStaffPermission(principal, 'moderation.review', {
+      resourceKind: 'listing_report',
+      resourceId: id,
+    });
+    const input = parseBody(
+      z.object({ action: z.enum(['dismiss', 'hide_listing', 'reviewing']) }),
+      body,
+    );
+    const { listingReports } = await import('@spacecadet/database');
+    const rows = await this.db.select().from(listingReports).where(eq(listingReports.id, id));
+    const report = rows[0];
+    if (!report) return { error: 'Report not found' };
+    const nextStatus = input.action === 'dismiss' ? 'dismissed' : input.action === 'hide_listing' ? 'actioned' : 'reviewing';
+    await this.db.update(listingReports).set({ status: nextStatus }).where(eq(listingReports.id, id));
+    if (input.action === 'hide_listing') {
+      await this.db.update(listings).set({ status: 'moderation_hold' }).where(eq(listings.id, report.listingId));
+    }
+    return { id, status: nextStatus, listingId: report.listingId, action: input.action };
+  }
 }

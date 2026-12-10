@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { headers } from 'next/headers';
 import './globals.css';
-import { NavAuth } from '../components/NavAuth';
+import { Header } from '../components/Header';
+import { dict, getLocale } from '../lib/i18n';
 
 export const metadata: Metadata = {
   title: {
@@ -17,43 +18,35 @@ export const metadata: Metadata = {
     description: 'Find it. Rent it. Buy it. Sell it.',
     type: 'website',
   },
+  icons: { icon: '/icon.svg' },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const cookie = (await headers()).get('cookie');
+  const locale = getLocale(cookie);
+  const t = dict[locale];
+
   return (
-    <html lang="en">
+    <html lang={locale}>
       <body className="min-h-screen flex flex-col">
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:px-4 focus:py-2"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-[#0b2a4a]"
         >
           Skip to content
         </a>
-        <header className="bg-[#0b2a4a] text-white">
-          <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
-            <Link href="/" className="text-lg font-extrabold tracking-tight" aria-label="SpaceCadet home">
-              Space<span className="text-[#e8a33d]">Cadet</span>
-            </Link>
-            <nav className="hidden items-center gap-4 text-sm md:flex" aria-label="Primary">
-              <Link className="hover:text-[#e8a33d]" href="/listings?category=stays">Stays</Link>
-              <Link className="hover:text-[#e8a33d]" href="/listings?category=residential-property">Property</Link>
-              <Link className="hover:text-[#e8a33d]" href="/listings?category=land">Land</Link>
-              <Link className="hover:text-[#e8a33d]" href="/listings?category=vehicles">Vehicles</Link>
-              <Link className="hover:text-[#e8a33d]" href="/listings?category=equipment">Equipment</Link>
-            </nav>
-            <div className="ml-auto flex items-center gap-3 text-sm">
-              <NavAuth />
-            </div>
-          </div>
-        </header>
-        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        <Header
+          locale={locale}
+          labels={{ signIn: t.signIn, signOut: t.signOut, mySpace: t.mySpace, operations: t.operations, sell: t.sell }}
+        />
+        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6" tabIndex={-1}>
           {children}
         </main>
         <footer className="border-t border-[#e7e2d6] bg-white">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-4 text-sm text-slate-600">
             <span className="font-semibold text-[#0b2a4a]">SpaceCadet</span>
-            <span>Find it. Rent it. Buy it. Sell it.</span>
-            <span className="ml-auto">Launching in Mwanza, Tanzania · Prices in TZS unless shown otherwise</span>
+            <span>{t.tagline}</span>
+            <span className="ml-auto">{t.footerNote}</span>
           </div>
         </footer>
       </body>

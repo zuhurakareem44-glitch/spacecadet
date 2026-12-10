@@ -1,41 +1,67 @@
 /**
- * Search results (SPEC §6.2/§11): server-rendered, unit-aware price filters,
- * same result set behind list and map. Only published inventory is shown.
+ * Search results (SPEC §6.2/§11, Directive §3.3): server-rendered,
+ * category-aware filters (only relevant ones per category), sorting,
+ * unit-aware prices, list/map over the same eligible set. Only published
+ * inventory appears; empty states suggest next actions.
  */
 import Link from 'next/link';
-import { api, CATEGORY_LABELS, TRANSACTION_MODE_LABELS } from '../../lib/api';
+import { headers } from 'next/headers';
+import { api, type SearchParams } from '../../lib/api';
 import { ListingCard } from '../../components/ListingCard';
+import { EmptyState, ErrorState } from '../../components/States';
+import { categoryLabels, dict, getLocale } from '../../lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SearchPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-}) {
-  const params = await searchParams;
+type RawParams = { [key: string]: string | string[] | undefined };
+
+function buildParams(params: RawParams): SearchParams & { view: string; localitySlug: string } {
   const get = (k: string) => {
     const v = params[k];
-    return typeof v === 'string' ? v : undefined;
+    return typeof v === 'string' && v !== '' ? v : undefined;
   };
-  const q = get('q') ?? '';
-  const category = get('category') ?? '';
-  const transactionMode = get('transactionMode') ?? '';
-  const priceUnit = get('priceUnit') ?? '';
-  const view = get('view') ?? 'list';
+  const num = (k: string) => {
+    const v = get(k);
+    const n = v === undefined ? undefined : Number(v);
+    return n !== undefined && Number.isFinite(n) ? n : undefined;
+  };
+  return {
+    q: get('q'),
+    category: get('category'),
+    transactionMode: get('transactionMode'),
+    priceUnit: get('priceUnit'),
+    minPriceMinor: get('minPriceMinor'),
+    maxPriceMinor: get('maxPriceMinor'),
+    localitySlug: get('localitySlug') ?? '',
+    countryCode: get('countryCode'),
+    sort: (get('sort') as SearchParams['sort']) ?? undefined,
+    bedrooms: num('bedrooms'),
+    bathrooms: num('bathrooms'),
+    furnished: get('furnished'),
+    guests: num('guests'),
+    minAreaSqm: num('minAreaSqm'),
+    maxAreaSqm: num('maxAreaSqm'),
+    vehicleMake: get('vehicleMake'),
+    vehicleYearMin: num('vehicleYearMin'),
+    transmission: get('transmission'),
+    condition: get('condition'),
+    limit: 24,
+    view: get('view') ?? 'list',
+  };
+}
+
+export default async function SearchPage({ searchParams }: { searchParams: Promise<RawParams> }) {
+  const params = await buildParams(await searchParams);
+  const locale = getLocale((await headers()).get('cookie'));
+  const t = dict[locale];
+  const view = params.view;
 
   let items: Awaited<ReturnType<typeof api.searchListings>>['items'] = [];
   let total = 0;
   let markers: Awaited<ReturnType<typeof api.mapListings>>['markers'] = [];
   let failed = false;
   try {
-    const result = await api.searchListings({
-      q: q || undefined,
-      category: category || undefined,
-      transactionMode: transactionMode || undefined,
-      priceUnit: priceUnit || undefined,
-      limit: 24,
-    });
+    const result = await api.searchListings(params);
     items = result.items;
     total = result.meta.total;
     if (view === 'map') {
@@ -46,68 +72,179 @@ export default async function SearchPage({
     failed = true;
   }
 
+  const toggleParams = (patch: Record<string, string>) => {
+    const usp = new URLSearchParams();
+    const base: Record<string, string | undefined> = {
+      q: params.q, category: params.category, transactionMode: params.transactionMode,
+      priceUnit: params.priceUnit, sort: params.sort, view,
+    };
+    for (const [k, v] of Object.entries({ ...base, ...patch })) {
+      if (v) usp.set(k, v);
+    }
+    return `/listings?${usp.toString()}`;
+  };
+
+  const cat = params.category ?? '';
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-[#0b2a4a]">
-          {category ? (CATEGORY_LABELS[category] ?? category) : 'Explore SpaceCadet'}
+          {cat ? (categoryLabels[locale][cat] ?? cat) : locale === 'sw' ? 'Gundua SpaceCadet' : 'Explore SpaceCadet'}
         </h1>
         <p className="text-sm text-slate-600">
-          {failed ? 'Search is temporarily unavailable.' : `${total} published result${total === 1 ? '' : 's'}${q ? ` for “${q}”` : ''} in Tanzania`}
+          {failed
+            ? locale === 'sw' ? 'Utafutaji haupatikani kwa muda.' : 'Search is temporarily unavailable.'
+            : t.publishedResults(total, params.q)}
         </p>
       </div>
 
-      <form method="get" action="/listings" className="sc-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5" role="search">
+      <form method="get" action="/listings" className="sc-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4" role="search">
         <div>
-          <label htmlFor="q" className="text-sm font-semibold">Keyword</label>
-          <input id="q" name="q" defaultValue={q} className="sc-input mt-1" placeholder="e.g. apartment, plot, RAV4" />
+          <label htmlFor="q" className="sc-label">{t.keyword}</label>
+          <input id="q" name="q" defaultValue={params.q ?? ''} className="sc-input" placeholder="e.g. apartment, plot, RAV4" />
         </div>
         <div>
-          <label htmlFor="category" className="text-sm font-semibold">Category</label>
-          <select id="category" name="category" defaultValue={category} className="sc-input mt-1">
-            <option value="">All categories</option>
-            {Object.entries(CATEGORY_LABELS).map(([slug, label]) => (
+          <label htmlFor="category" className="sc-label">{t.category}</label>
+          <select id="category" name="category" defaultValue={cat} className="sc-input">
+            <option value="">{t.allCategories}</option>
+            {Object.entries(categoryLabels[locale]).map(([slug, label]) => (
               <option key={slug} value={slug}>{label}</option>
             ))}
           </select>
         </div>
         <div>
-          <label htmlFor="transactionMode" className="text-sm font-semibold">How you transact</label>
-          <select id="transactionMode" name="transactionMode" defaultValue={transactionMode} className="sc-input mt-1">
-            <option value="">Any</option>
-            {Object.entries(TRANSACTION_MODE_LABELS).map(([mode, label]) => (
-              <option key={mode} value={mode}>{label}</option>
-            ))}
+          <label htmlFor="transactionMode" className="sc-label">{t.howYouTransact}</label>
+          <select id="transactionMode" name="transactionMode" defaultValue={params.transactionMode ?? ''} className="sc-input">
+            <option value="">{locale === 'sw' ? 'Yoyote' : 'Any'}</option>
+            <option value="managed_booking">{t.bookOnline}</option>
+            <option value="enquiry_only">{t.enquiryOnly}</option>
+            <option value="offer_and_deal">{t.makeOffer}</option>
+            <option value="external_transaction">{t.offPlatform}</option>
           </select>
         </div>
         <div>
-          <label htmlFor="priceUnit" className="text-sm font-semibold">Price unit</label>
-          <select id="priceUnit" name="priceUnit" defaultValue={priceUnit} className="sc-input mt-1">
-            <option value="">Any unit</option>
-            <option value="per_night">Per night</option>
-            <option value="per_day">Per day</option>
-            <option value="per_month">Per month</option>
-            <option value="total">Total price</option>
+          <label htmlFor="priceUnit" className="sc-label">{t.priceUnit}</label>
+          <select id="priceUnit" name="priceUnit" defaultValue={params.priceUnit ?? ''} className="sc-input">
+            <option value="">{t.anyUnit}</option>
+            <option value="per_night">{t.perNight}</option>
+            <option value="per_day">{t.perDay}</option>
+            <option value="per_month">{t.perMonth}</option>
+            <option value="total">{t.totalPrice}</option>
           </select>
         </div>
-        <div className="flex items-end gap-2">
-          <button type="submit" className="sc-btn-primary flex-1">Search</button>
-          <span className="flex overflow-hidden rounded-md border border-slate-300 text-sm" role="group" aria-label="View mode">
-            <Link href={`/listings?${new URLSearchParams({ q, category, transactionMode, priceUnit, view: 'list' })}`} className={`px-3 py-2 ${view !== 'map' ? 'bg-[#0b2a4a] text-white' : 'bg-white'}`}>List</Link>
-            <Link href={`/listings?${new URLSearchParams({ q, category, transactionMode, priceUnit, view: 'map' })}`} className={`px-3 py-2 ${view !== 'list' ? 'bg-[#0b2a4a] text-white' : 'bg-white'}`}>Map</Link>
+
+        <div>
+          <label htmlFor="sort" className="sc-label">{t.sortBy}</label>
+          <select id="sort" name="sort" defaultValue={params.sort ?? ''} className="sc-input">
+            <option value="">{t.sortRelevance}</option>
+            <option value="newest">{t.sortNewest}</option>
+            <option value="price_asc">{t.sortPriceAsc}</option>
+            <option value="price_desc">{t.sortPriceDesc}</option>
+          </select>
+        </div>
+
+        {/* ---- Category-specific filters (Directive §3.3: never irrelevant) ---- */}
+        {(cat === 'stays' || cat === 'residential-property' || cat === 'commercial-property') && (
+          <>
+            <div>
+              <label htmlFor="bedrooms" className="sc-label">{locale === 'sw' ? 'Vyumba vya kulala (angalau)' : 'Bedrooms (min)'}</label>
+              <input id="bedrooms" name="bedrooms" type="number" min={0} defaultValue={params.bedrooms ?? ''} className="sc-input" />
+            </div>
+            <div>
+              <label htmlFor="bathrooms" className="sc-label">{locale === 'sw' ? 'Bafu (angalau)' : 'Bathrooms (min)'}</label>
+              <input id="bathrooms" name="bathrooms" type="number" min={0} defaultValue={params.bathrooms ?? ''} className="sc-input" />
+            </div>
+            <div>
+              <label htmlFor="furnished" className="sc-label">{locale === 'sw' ? 'Samani' : 'Furnished'}</label>
+              <select id="furnished" name="furnished" defaultValue={params.furnished ?? ''} className="sc-input">
+                <option value="">{locale === 'sw' ? 'Yoyote' : 'Any'}</option>
+                <option value="furnished">{locale === 'sw' ? 'Imewekewa samani' : 'Furnished'}</option>
+                <option value="unfurnished">{locale === 'sw' ? 'Haina samani' : 'Unfurnished'}</option>
+              </select>
+            </div>
+            {cat === 'stays' && (
+              <div>
+                <label htmlFor="guests" className="sc-label">{locale === 'sw' ? 'Wageni (angalau)' : 'Guests (min)'}</label>
+                <input id="guests" name="guests" type="number" min={1} defaultValue={params.guests ?? ''} className="sc-input" />
+              </div>
+            )}
+          </>
+        )}
+
+        {cat === 'land' && (
+          <>
+            <div>
+              <label htmlFor="minAreaSqm" className="sc-label">{locale === 'sw' ? 'Eneo dogo (sqm)' : 'Min area (sqm)'}</label>
+              <input id="minAreaSqm" name="minAreaSqm" type="number" min={0} defaultValue={params.minAreaSqm ?? ''} className="sc-input" />
+            </div>
+            <div>
+              <label htmlFor="maxAreaSqm" className="sc-label">{locale === 'sw' ? 'Eneo kubwa (sqm)' : 'Max area (sqm)'}</label>
+              <input id="maxAreaSqm" name="maxAreaSqm" type="number" min={0} defaultValue={params.maxAreaSqm ?? ''} className="sc-input" />
+            </div>
+            <div>
+              <label htmlFor="condition" className="sc-label">{locale === 'sw' ? 'Hali ya hati' : 'Document status'}</label>
+              <select id="condition" name="condition" defaultValue={params.condition ?? ''} className="sc-input">
+                <option value="">{locale === 'sw' ? 'Yoyote' : 'Any'}</option>
+                <option value="unreviewed">{locale === 'sw' ? 'Haijakaguliwa' : 'Not reviewed'}</option>
+                <option value="document_reviewed">{locale === 'sw' ? 'Hati zimekaguliwa' : 'Documents reviewed'}</option>
+              </select>
+              <p className="sc-hint">{locale === 'sw' ? '“Hati zimekaguliwa” humaanisha hati zimekaguliwa — si uthibitisho wa umiliki.' : '“Documents reviewed” means papers were checked — not proof of ownership.'}</p>
+            </div>
+          </>
+        )}
+
+        {cat === 'vehicles' && (
+          <>
+            <div>
+              <label htmlFor="vehicleMake" className="sc-label">{locale === 'sw' ? 'Mtengenezaji' : 'Make'}</label>
+              <input id="vehicleMake" name="vehicleMake" defaultValue={params.vehicleMake ?? ''} className="sc-input" placeholder="Toyota, Honda…" />
+            </div>
+            <div>
+              <label htmlFor="vehicleYearMin" className="sc-label">{locale === 'sw' ? 'Mwaka (angalau)' : 'Year (min)'}</label>
+              <input id="vehicleYearMin" name="vehicleYearMin" type="number" min={1990} defaultValue={params.vehicleYearMin ?? ''} className="sc-input" />
+            </div>
+            <div>
+              <label htmlFor="transmission" className="sc-label">{locale === 'sw' ? 'Gia' : 'Transmission'}</label>
+              <select id="transmission" name="transmission" defaultValue={params.transmission ?? ''} className="sc-input">
+                <option value="">{locale === 'sw' ? 'Yoyote' : 'Any'}</option>
+                <option value="automatic">{locale === 'sw' ? 'Otomatiki' : 'Automatic'}</option>
+                <option value="manual">{locale === 'sw' ? 'Manual' : 'Manual'}</option>
+              </select>
+            </div>
+          </>
+        )}
+
+        {cat === 'equipment' && (
+          <div>
+            <label htmlFor="condition" className="sc-label">{locale === 'sw' ? 'Hali' : 'Condition'}</label>
+            <select id="condition" name="condition" defaultValue={params.condition ?? ''} className="sc-input">
+              <option value="">{locale === 'sw' ? 'Yoyote' : 'Any'}</option>
+              <option value="excellent">{locale === 'sw' ? 'Bora sana' : 'Excellent'}</option>
+              <option value="good">{locale === 'sw' ? 'Nzuri' : 'Good'}</option>
+              <option value="fair">{locale === 'sw' ? 'Ya kawaida' : 'Fair'}</option>
+            </select>
+          </div>
+        )}
+
+        <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
+          <button type="submit" className="sc-btn-primary flex-1 sm:flex-none sm:px-8">{t.search}</button>
+          <Link href="/listings" className="sc-btn-ghost">
+            {t.clearFilters}
+          </Link>
+          <span className="ml-auto flex overflow-hidden rounded-md border border-slate-300 text-sm" role="group" aria-label="View mode">
+            <Link href={toggleParams({ view: 'list' })} aria-pressed={view !== 'map'} className={`px-3 py-2 ${view !== 'map' ? 'bg-[#0b2a4a] text-white' : 'bg-white'}`}>{t.listView}</Link>
+            <Link href={toggleParams({ view: 'map' })} aria-pressed={view === 'map'} className={`px-3 py-2 ${view === 'map' ? 'bg-[#0b2a4a] text-white' : 'bg-white'}`}>{t.mapView}</Link>
           </span>
         </div>
       </form>
 
       {failed ? (
-        <div className="sc-card border-red-200 bg-red-50 p-5" role="alert">
-          <p className="font-semibold text-red-800">We couldn’t load results.</p>
-          <p className="text-sm text-red-700">Please try again — availability shown here is always live published inventory.</p>
-        </div>
+        <ErrorState title={locale === 'sw' ? 'Imeshindwa kupakia matokeo.' : 'We couldn’t load results.'} hint={locale === 'sw' ? 'Tafadhali jaribu tena — upatikanaji unaoonyeshwa hapa ni hesabu ya moja kwa moja iliyochapishwa.' : 'Please try again — availability shown here is always live published inventory.'} />
       ) : view === 'map' ? (
         <section aria-label="Map results">
           {markers.length === 0 ? (
-            <p className="sc-card p-5 text-slate-600">No map markers for this search. Sellers may hide exact locations; try List view.</p>
+            <EmptyState title={locale === 'sw' ? 'Hakuna alama za ramani kwa utafutaji huu.' : 'No map markers for this search.'} hint={locale === 'sw' ? 'Wauzaji wanaweza kuficha maeneo kamili; jaribu mwonekano wa Orodha.' : 'Sellers may hide exact locations; try List view.'} actionLabel={t.listView} actionHref={toggleParams({ view: 'list' })} />
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2">
               {markers.map((m) => (
@@ -120,18 +257,13 @@ export default async function SearchPage({
               ))}
             </ul>
           )}
-          <p className="mt-3 text-sm text-slate-500">Map and list share the same eligible result set. Approximate markers protect seller privacy.</p>
         </section>
       ) : items.length === 0 ? (
-        <div className="sc-card p-6 text-center">
-          <p className="font-semibold">No results match those filters</p>
-          <p className="mt-1 text-sm text-slate-600">Try broadening the category or removing the price-unit filter — nightly and monthly prices are never mixed.</p>
-          <Link href="/listings" className="mt-3 inline-block font-semibold text-[#0e7c7b] hover:underline">Clear filters</Link>
-        </div>
+        <EmptyState title={t.noResults} hint={t.noResultsHint} actionLabel={t.clearFilters} actionHref="/listings" />
       ) : (
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Search results">
           {items.map((listing) => (
-            <ListingCard key={listing.id} listing={listing} />
+            <ListingCard key={listing.id} listing={listing} locale={locale} />
           ))}
         </section>
       )}
