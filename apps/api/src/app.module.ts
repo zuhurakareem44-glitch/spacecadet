@@ -22,6 +22,8 @@ import { DiscoveryService } from './discovery/discovery.service.js';
 import { DiscoveryController } from './discovery/discovery.controller.js';
 import { CrmService } from './crm/crm.service.js';
 import { CrmController } from './crm/crm.controller.js';
+import { MessagingService } from './messaging/messaging.service.js';
+import { MessagingController } from './messaging/messaging.controller.js';
 import { DealsService } from './deals/deals.service.js';
 import { DealsController } from './deals/deals.controller.js';
 import { BookingsService } from './bookings/bookings.service.js';
@@ -47,6 +49,7 @@ import { AccountController } from './account/account.controller.js';
     ListingsController,
     DiscoveryController,
     CrmController,
+    MessagingController,
     DealsController,
     BookingsController,
     PaymentsController,
@@ -89,9 +92,9 @@ import { AccountController } from './account/account.controller.js';
     },
     {
       provide: ListingsService,
-      useFactory: (db: SpaceCadetDb, audit: AuditService, authz: AuthorizationService, assets: AssetsService) =>
-        new ListingsService(db, audit, authz, assets),
-      inject: [DB_HANDLE, AuditService, AuthorizationService, AssetsService],
+      useFactory: (db: SpaceCadetDb, audit: AuditService, authz: AuthorizationService, assets: AssetsService, auth: AuthService) =>
+        new ListingsService(db, audit, authz, assets, auth),
+      inject: [DB_HANDLE, AuditService, AuthorizationService, AssetsService, AuthService],
     },
     {
       provide: DiscoveryService,
@@ -102,6 +105,12 @@ import { AccountController } from './account/account.controller.js';
       provide: CrmService,
       useFactory: (db: SpaceCadetDb, audit: AuditService) => new CrmService(db, audit),
       inject: [DB_HANDLE, AuditService],
+    },
+    {
+      provide: MessagingService,
+      useFactory: (db: SpaceCadetDb, audit: AuditService, limiter: RateLimiter) =>
+        new MessagingService(db, audit, limiter),
+      inject: [DB_HANDLE, AuditService, RateLimiter],
     },
     {
       provide: DealsService,

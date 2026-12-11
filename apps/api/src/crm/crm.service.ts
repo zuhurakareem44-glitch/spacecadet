@@ -7,7 +7,7 @@
  */
 import { Injectable, Inject } from '@nestjs/common';
 import { DB_HANDLE } from '../database/database.module.js';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { SpaceCadetDb } from '@spacecadet/database';
 import {
@@ -48,14 +48,12 @@ export class CrmService {
       throw errors.conflict('LISTING_NOT_AVAILABLE', 'This listing is not currently available for enquiries');
     }
     // CRM-010 anti-spam: cap fresh enquiries per user per hour.
+    const since = new Date(Date.now() - 60 * 60 * 1000);
     const recent = await this.db
-      .select()
+      .select({ id: enquiries.id })
       .from(enquiries)
-      .where(eq(enquiries.customerUserId, principal.userId));
-    const withinHour = recent.filter(
-      (e) => Date.now() - e.createdAt.getTime() < 60 * 60 * 1000,
-    ).length;
-    if (withinHour >= 20) {
+      .where(and(eq(enquiries.customerUserId, principal.userId), gt(enquiries.createdAt, since)));
+    if (recent.length >= 20) {
       throw errors.unavailable('Enquiry limit reached for this hour; please try again later');
     }
     const id = randomUUID();
@@ -96,6 +94,16 @@ export class CrmService {
       }
     }
     await this.db.insert(conversationParticipants).values(participants);
+    const openingText = message?.trim();
+    if (openingText) {
+      await this.db.insert(messages).values({
+        id: randomUUID(),
+        conversationId,
+        senderUserId: principal.userId,
+        body: openingText,
+        moderationState: 'active',
+      });
+    }
     void this.audit.record({
       actorUserId: principal.userId,
       action: 'enquiry.created',
@@ -127,47 +135,18 @@ export class CrmService {
     const rows = await this.db.select().from(enquiries).where(eq(enquiries.id, enquiryId));
     const enquiry = rows[0];
     if (!enquiry) throw errors.notFound('Enquiry');
+    // IDOR guard (found in audit): only the customer or an active member of
+    // the assigned seller party may move an enquiry's status.
+    const isCustomer = enquiry.customerUserId === principal.userId;
+    if (!isCustomer) this.assertPartyMember(principal, enquiry.assignedPartyId);
     assertTransition('enquiry', ENQUIRY_TRANSITIONS, enquiry.status, to);
     await this.db.update(enquiries).set({ status: to, updatedAt: new Date() }).where(eq(enquiries.id, enquiryId));
     return { ...enquiry, status: to };
   }
 
-  async sendMessage(principal: Principal, conversationId: string, body: string) {
-    await this.assertParticipant(principal, conversationId);
-    const id = randomUUID();
-    await this.db.insert(messages).values({
-      id,
-      conversationId,
-      senderUserId: principal.userId,
-      body,
-      moderationState: 'active',
-    });
-    return { id, conversationId, body, createdAt: new Date() };
-  }
-
-  async listMessages(principal: Principal, conversationId: string) {
-    await this.assertParticipant(principal, conversationId);
-    return this.db
-      .select()
-      .from(messages)
-      .where(eq(messages.conversationId, conversationId))
-      .orderBy(messages.createdAt);
-  }
-
-  async listConversations(principal: Principal) {
-    const all = await this.db.select().from(conversationParticipants);
-    const myPartyIds = new Set(
-      principal.memberships.filter((m) => m.status === 'active').map((m) => m.partyId),
-    );
-    const ids = new Set(
-      all
-        .filter((p) => p.userId === principal.userId || (p.partyId !== null && myPartyIds.has(p.partyId)))
-        .map((p) => p.conversationId),
-    );
-    if (ids.size === 0) return [];
-    const rows = await this.db.select().from(conversations);
-    return rows.filter((c) => ids.has(c.id));
-  }
+  // sendMessage/listMessages/listConversations moved to MessagingService
+  // (apps/api/src/messaging) — the bare-row handlers were superseded by the
+  // inbox/thread contract with read receipts, blocks, and rate limits.
 
   async requestViewing(
     principal: Principal,
@@ -197,6 +176,13 @@ export class CrmService {
     const rows = await this.db.select().from(viewings).where(eq(viewings.id, viewingId));
     const viewing = rows[0];
     if (!viewing) throw errors.notFound('Viewing');
+    // IDOR guard (found in audit): resolve the parent enquiry and require
+    // the customer or an active member of the assigned seller party.
+    const enquiryRows = await this.db.select().from(enquiries).where(eq(enquiries.id, viewing.enquiryId));
+    const enquiry = enquiryRows[0];
+    if (!enquiry) throw errors.notFound('Enquiry');
+    const isCustomer = enquiry.customerUserId === principal.userId;
+    if (!isCustomer) this.assertPartyMember(principal, enquiry.assignedPartyId);
     assertTransition('viewing', VIEWING_TRANSITIONS, viewing.status, to);
     await this.db
       .update(viewings)

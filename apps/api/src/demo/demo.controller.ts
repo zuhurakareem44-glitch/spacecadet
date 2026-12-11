@@ -21,9 +21,11 @@ import {
   listingOffers,
   localities,
   parties,
+  partyMemberships,
   propertyDetails,
   vehicleDetails,
 } from '@spacecadet/database';
+import { AuthService } from '../auth/auth.service.js';
 import { DB_HANDLE } from '../database/database.module.js';
 import { errors } from '../common/errors.js';
 import { Public } from '../common/public.decorator.js';
@@ -121,7 +123,10 @@ const DEMO_LISTINGS: DemoListingSpec[] = [
 
 @Controller('demo')
 export class DemoController {
-  constructor(@Inject(DB_HANDLE) private readonly db: SpaceCadetDb) {}
+  constructor(
+    @Inject(DB_HANDLE) private readonly db: SpaceCadetDb,
+    @Inject(AuthService) private readonly auth: AuthService,
+  ) {}
 
   @Post('seed')
   @Public()
@@ -140,6 +145,53 @@ export class DemoController {
         displayName: DEMO_PARTY_NAME,
         countryCode: 'TZ',
       });
+    }
+
+    // Link the demo seller account to Lakeview Stays as owner. Without this
+    // membership row the seller principal cannot act for the party (no
+    // enquiry replies, no conversation participation) — the personal-party
+    // handoff promised in AuthService.ensurePersonalParty was never wired.
+    const sellerUserId = this.auth.devUserIdByEmail('seller@spacecadet.example');
+    if (sellerUserId) {
+      try {
+        // FK: party_memberships.user_id → users.id. ensureUserRow normally
+        // runs at login, but seed runs BEFORE login in tests — create the
+        // backing rows here (idempotent) so the membership insert can't FK-fail.
+        const { users, userProfiles } = await import('@spacecadet/database');
+        const userRows = await this.db.select({ id: users.id }).from(users).where(eq(users.id, sellerUserId));
+        if (userRows.length === 0) {
+          await this.db.insert(users).values({
+            id: sellerUserId,
+            email: 'seller@spacecadet.example',
+            status: 'active',
+          });
+          await this.db.insert(userProfiles).values({
+            userId: sellerUserId,
+            displayName: 'Demo Seller (Lakeview Stays)',
+          });
+        }
+        const { and } = await import('drizzle-orm');
+        const existingMembership = await this.db
+          .select({ id: partyMemberships.id })
+          .from(partyMemberships)
+          .where(and(eq(partyMemberships.userId, sellerUserId), eq(partyMemberships.partyId, partyId)))
+          .limit(1);
+        if (existingMembership.length === 0) {
+          await this.db.insert(partyMemberships).values({
+            id: randomUUID(),
+            userId: sellerUserId,
+            partyId,
+            role: 'owner',
+            status: 'active',
+            invitedByUserId: sellerUserId,
+          });
+        }
+      } catch {
+        /* Embedded DB without migrations: in-memory grant below still applies. */
+      }
+      // Principal resolution merges persisted + in-memory memberships; the
+      // grant also covers DBs where the insert above could not run.
+      this.auth.grantMembership(sellerUserId, { partyId, role: 'owner', status: 'active' });
     }
 
     let created = 0;

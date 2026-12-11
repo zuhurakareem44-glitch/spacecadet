@@ -159,9 +159,19 @@ describe('media upload-intents (§9.2 quarantine flow)', () => {
       .send({ startsAt: '2027-01-05T14:00:00.000Z', endsAt: '2027-01-06T11:00:00.000Z' });
     if (hold.status !== 201) return; // overlap with earlier test hold — covered by case 1 suite
     const bookingId = (hold.body as { id: string }).id;
+    // Use a fresh registered customer as the stranger: the demo seller is a
+    // legitimate Lakeview member and may now read bookings on its own
+    // listings (the seed links seller→party membership), so it is no longer
+    // a valid "stranger" for this scenario.
+    const strangerEmail = `idor-stranger-${Date.now()}@example.com`;
+    const registered = await request(server)
+      .post('/api/v1/auth/register')
+      .send({ email: strangerEmail, password: 'demo-password-123', displayName: 'IDOR Stranger' })
+      .expect(201);
+    const strangerToken = (registered.body as { accessToken: string }).accessToken;
     const stranger = await request(server)
       .get(`/api/v1/bookings/${bookingId}`)
-      .set('Authorization', `Bearer ${sellerToken}`)
+      .set('Authorization', `Bearer ${strangerToken}`)
       .expect(404);
     expect((stranger.body as { error: { code: string } }).error.code).toBe('NOT_FOUND');
   });

@@ -54,19 +54,153 @@ export class GenericCheckoutProvider implements PaymentProvider {
     }
   }
 
-  async charge(_request: ChargeRequest): Promise<ChargeResult> {
-    this.assertConfigured();
-    // TODO(ADR-003): POST to PAYMENT_API_BASE_URL with PAYMENT_API_KEY,
-    // Idempotency-Key header, amount in minor units, callback URL pointing
-    // at POST /api/v1/webhooks/generic_checkout. Return checkoutUrl or
-    // promptReference per provider response. Bounded timeout (3s) + 1 retry
-    // on network errors only — never retry a charge blindly.
-    throw new Error('GenericCheckoutProvider.charge is not implemented until ADR-003 provider selection');
+  private baseUrl(): string {
+    return (process.env['PAYMENT_API_BASE_URL'] ?? '').replace(/\/+$/, '');
   }
 
-  async refund(_request: RefundRequest): Promise<RefundResult> {
+  private timeoutMs(): number {
+    const raw = Number(process.env['PAYMENT_TIMEOUT_MS'] ?? '3000');
+    return Number.isFinite(raw) && raw > 0 ? raw : 3000;
+  }
+
+  private async postWithSingleRetry(
+    path: string,
+    payload: Record<string, unknown>,
+    idempotencyKey: string,
+  ): Promise<Record<string, unknown>> {
+    const url = `${this.baseUrl()}${path}`;
+    const apiKey = process.env['PAYMENT_API_KEY'] ?? '';
+    const merchantRef = process.env['PAYMENT_MERCHANT_REF'] ?? '';
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs());
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': idempotencyKey,
+            ...(merchantRef ? { 'X-Merchant-Ref': merchantRef } : {}),
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const text = await response.text().catch(() => '');
+        let parsed: unknown = null;
+        try {
+          parsed = text ? JSON.parse(text) : null;
+        } catch {
+          parsed = null;
+        }
+        const body =
+          parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : {};
+        if (!response.ok) {
+          throw new Error(
+            `Payment provider request failed with HTTP ${response.status}: ${text.slice(0, 200)}`,
+          );
+        }
+        return body;
+      } catch (err) {
+        clearTimeout(timer);
+        // HTTP-status failures are never retried; only network/timeout
+        // errors (fetch rejections, aborts) get exactly one retry.
+        if (err instanceof Error && /^Payment provider request failed with HTTP /.test(err.message)) {
+          throw err;
+        }
+        lastError = err;
+        if (attempt === 1) throw err;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Payment provider request failed');
+  }
+
+  async charge(request: ChargeRequest): Promise<ChargeResult> {
     this.assertConfigured();
-    throw new Error('GenericCheckoutProvider.refund is not implemented until ADR-003 provider selection');
+    const publicBase = (process.env['PUBLIC_API_BASE_URL'] ?? '').replace(/\/+$/, '');
+    const callbackUrl = publicBase ? `${publicBase}/webhooks/generic_checkout` : '/webhooks/generic_checkout';
+    const body = await this.postWithSingleRetry(
+      '/charges',
+      {
+        amountMinor: request.amountMinor.toString(),
+        currency: request.currency,
+        reference: request.intentId,
+        idempotencyKey: request.idempotencyKey,
+        callbackUrl,
+        ...(request.bookingId ? { bookingId: request.bookingId } : {}),
+        ...(request.method ? { method: request.method } : {}),
+        ...(request.metadata ? { metadata: request.metadata } : {}),
+      },
+      request.idempotencyKey,
+    );
+    const providerReference =
+      (typeof body['id'] === 'string' && body['id']) ||
+      (typeof body['reference'] === 'string' && body['reference']) ||
+      (typeof body['providerReference'] === 'string' && body['providerReference']) ||
+      '';
+    if (!providerReference) {
+      throw new Error('Generic checkout provider returned a malformed response (missing reference)');
+    }
+    const checkoutUrl =
+      (typeof body['checkoutUrl'] === 'string' && body['checkoutUrl']) ||
+      (typeof body['redirectUrl'] === 'string' && body['redirectUrl']) ||
+      undefined;
+    const promptReference =
+      (typeof body['promptReference'] === 'string' && body['promptReference']) || undefined;
+    const rawStatus = typeof body['status'] === 'string' ? (body['status'] as string).toLowerCase() : '';
+    let status: ChargeResult['status'];
+    if (rawStatus === 'succeeded' || rawStatus === 'paid' || rawStatus === 'captured' || rawStatus === 'completed' || rawStatus === 'success') {
+      status = 'captured';
+    } else if (rawStatus === 'failed' || rawStatus === 'error' || rawStatus === 'declined') {
+      status = 'failed';
+    } else if (rawStatus === 'requires_action' || rawStatus === 'pending_action' || rawStatus === 'redirect') {
+      status = 'requires_action';
+    } else {
+      status = checkoutUrl ? 'requires_action' : 'processing';
+    }
+    return {
+      providerReference,
+      status,
+      ...(checkoutUrl ? { checkoutUrl } : {}),
+      ...(promptReference ? { promptReference } : {}),
+    };
+  }
+
+  async refund(request: RefundRequest): Promise<RefundResult> {
+    this.assertConfigured();
+    const body = await this.postWithSingleRetry(
+      '/refunds',
+      {
+        paymentReference: request.providerReference ?? request.intentId,
+        providerReference: request.providerReference ?? undefined,
+        intentId: request.intentId,
+        amountMinor: request.amountMinor.toString(),
+        currency: request.currency,
+        reason: request.reason,
+        idempotencyKey: request.idempotencyKey,
+      },
+      request.idempotencyKey,
+    );
+    const providerReference =
+      (typeof body['id'] === 'string' && body['id']) ||
+      (typeof body['reference'] === 'string' && body['reference']) ||
+      (typeof body['providerReference'] === 'string' && body['providerReference']) ||
+      '';
+    if (!providerReference) {
+      throw new Error('Generic checkout provider returned a malformed response (missing reference)');
+    }
+    const rawStatus = typeof body['status'] === 'string' ? (body['status'] as string).toLowerCase() : '';
+    const status: RefundResult['status'] =
+      rawStatus === 'succeeded' || rawStatus === 'success' || rawStatus === 'completed' || rawStatus === 'refunded'
+        ? 'succeeded'
+        : rawStatus === 'failed' || rawStatus === 'error' || rawStatus === 'declined'
+          ? 'failed'
+          : 'processing';
+    return { providerReference, status };
   }
 
   verifySignature(rawBody: string, signatureHeader: string | undefined): boolean {

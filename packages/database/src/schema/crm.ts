@@ -3,7 +3,7 @@
  * offers (immutable; acceptance snapshots terms), deals, support cases.
  * Deal acceptance never implies payment or legal transfer (DEAL-006).
  */
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -12,9 +12,11 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { parties, users } from './identity.js';
@@ -59,13 +61,18 @@ export const enquiries = pgTable(
   ],
 );
 
-export const conversations = pgTable('conversations', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  enquiryId: uuid('enquiry_id').references(() => enquiries.id),
-  bookingId: uuid('booking_id'),
-  dealId: uuid('deal_id'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    enquiryId: uuid('enquiry_id').references(() => enquiries.id),
+    bookingId: uuid('booking_id'),
+    dealId: uuid('deal_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('conversations_updated_idx').on(table.updatedAt.desc())],
+);
 
 export const conversationParticipants = pgTable(
   'conversation_participants',
@@ -78,8 +85,13 @@ export const conversationParticipants = pgTable(
     partyId: uuid('party_id').references(() => parties.id),
     role: text('role').notNull().default('participant'), // participant | support_observer
     joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+    lastReadAt: timestamp('last_read_at', { withTimezone: true }),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   },
-  (table) => [index('conversation_participants_conversation_idx').on(table.conversationId)],
+  (table) => [
+    index('conversation_participants_conversation_idx').on(table.conversationId),
+    index('conversation_participants_user_idx').on(table.userId),
+  ],
 );
 
 export const messages = pgTable(
@@ -95,8 +107,102 @@ export const messages = pgTable(
     moderationState: text('moderation_state').notNull().default('active'),
     attachmentRefs: jsonb('attachment_refs').notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    clientMessageId: text('client_message_id'),
   },
-  (table) => [index('messages_conversation_idx').on(table.conversationId, table.createdAt)],
+  (table) => [
+    index('messages_conversation_idx').on(table.conversationId, table.createdAt),
+    uniqueIndex('messages_client_message_id_unique')
+      .on(table.conversationId, table.clientMessageId)
+      .where(sql`${table.clientMessageId} IS NOT NULL`),
+  ],
+);
+
+export const messageReads = pgTable(
+  'message_reads',
+  {
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.userId] })],
+);
+
+export const messageReports = pgTable(
+  'message_reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    reporterUserId: uuid('reporter_user_id')
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('open'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('message_reports_status_idx').on(table.status),
+    index('message_reports_message_idx').on(table.messageId),
+  ],
+);
+
+export const conversationMutes = pgTable(
+  'conversation_mutes',
+  {
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    mutedUntil: timestamp('muted_until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.userId] })],
+);
+
+export const conversationBlocks = pgTable(
+  'conversation_blocks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    blockerUserId: uuid('blocker_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    blockedUserId: uuid('blocked_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('conversation_blocks_unique').on(table.conversationId, table.blockerUserId, table.blockedUserId),
+  ],
+);
+
+export const conversationTyping = pgTable(
+  'conversation_typing',
+  {
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    typingUntil: timestamp('typing_until', { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.userId] })],
 );
 
 export const viewingStatusEnum = pgEnum('viewing_status', [
@@ -233,4 +339,39 @@ export const enquiriesRelations = relations(enquiries, ({ one, many }) => ({
 export const dealsRelations = relations(deals, ({ one, many }) => ({
   enquiry: one(enquiries, { fields: [deals.enquiryId], references: [enquiries.id] }),
   events: many(dealEvents),
+}));
+
+export const conversationsRelations = relations(conversations, ({ one, many }) => ({
+  enquiry: one(enquiries, { fields: [conversations.enquiryId], references: [enquiries.id] }),
+  participants: many(conversationParticipants),
+  messages: many(messages),
+  reports: many(messageReports),
+  mutes: many(conversationMutes),
+  blocks: many(conversationBlocks),
+  typing: many(conversationTyping),
+}));
+
+export const conversationParticipantsRelations = relations(conversationParticipants, ({ one }) => ({
+  conversation: one(conversations, {
+    fields: [conversationParticipants.conversationId],
+    references: [conversations.id],
+  }),
+  user: one(users, { fields: [conversationParticipants.userId], references: [users.id] }),
+  party: one(parties, { fields: [conversationParticipants.partyId], references: [parties.id] }),
+}));
+
+export const messagesRelations = relations(messages, ({ one, many }) => ({
+  conversation: one(conversations, { fields: [messages.conversationId], references: [conversations.id] }),
+  sender: one(users, { fields: [messages.senderUserId], references: [users.id] }),
+  reads: many(messageReads),
+  reports: many(messageReports),
+}));
+
+export const messageReportsRelations = relations(messageReports, ({ one }) => ({
+  message: one(messages, { fields: [messageReports.messageId], references: [messages.id] }),
+  conversation: one(conversations, {
+    fields: [messageReports.conversationId],
+    references: [conversations.id],
+  }),
+  reporter: one(users, { fields: [messageReports.reporterUserId], references: [users.id] }),
 }));

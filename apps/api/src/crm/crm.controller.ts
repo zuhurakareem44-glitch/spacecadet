@@ -13,7 +13,6 @@ const statusSchema = z.object({
     'deal_accepted', 'closed_won', 'closed_lost', 'spam',
   ]),
 });
-const messageSchema = z.object({ body: z.string().min(1).max(5000) });
 const viewingSchema = z.object({
   proposedStartAt: z.string().datetime(),
   meetingKind: z.enum(['in_person', 'remote']).optional(),
@@ -61,25 +60,9 @@ export class CrmController {
     return this.crm.transitionEnquiry(principal, id, input.status);
   }
 
-  @Get('conversations')
-  conversations(@CurrentPrincipal() principal: Principal) {
-    return this.crm.listConversations(principal);
-  }
-
-  @Get('conversations/:id/messages')
-  messages(@CurrentPrincipal() principal: Principal, @Param('id') id: string) {
-    return this.crm.listMessages(principal, id);
-  }
-
-  @Post('conversations/:id/messages')
-  sendMessage(
-    @CurrentPrincipal() principal: Principal,
-    @Param('id') id: string,
-    @Body() body: unknown,
-  ) {
-    const input = parseBody(messageSchema, body);
-    return this.crm.sendMessage(principal, id, input.body);
-  }
+  // Conversation/message routes live in MessagingController (messaging/).
+  // They previously shadowed it here (same paths, registered first), which
+  // served the old bare-row handlers instead of the inbox/thread contract.
 
   @Post('enquiries/:id/viewings')
   requestViewing(
