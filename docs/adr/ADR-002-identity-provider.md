@@ -26,3 +26,19 @@ password/OTP system without separate security review.
 Evaluate candidates against Tanzania phone-OTP delivery/cost, Android SDK quality,
 session model (HTTP-only cookies/BFF for web; secure token storage on mobile),
 staff MFA/step-up, and account-linking. Test in Tanzania first.
+
+## Update 2026-12-11 — production verification path implemented (provider still open)
+
+- `apps/api/src/auth/oidc.ts`: dependency-free OIDC/JWKS verifier (RSA via Node
+  crypto, kid-based key cache with rotation, iss/aud/exp/nbf enforcement,
+  `alg=none` always rejected, configurable algorithm allowlist).
+- `AuthService.resolvePrincipal` tries the configured OIDC verifier first
+  (env `IDP_ISSUER` + `IDP_CLIENT_ID`), maps claims to principals
+  (`spacecadet_roles` filtered to the staff catalogue, MFA via amr/acr), and
+  lazily provisions `users` rows. Dev-adapter tokens resolve ONLY when the
+  dev adapter is enabled (never in production).
+- Tested: `apps/api/test/oidc.test.ts` (7 cases: valid, tampered, expired,
+  wrong aud/iss, alg=none, unknown kid, MFA detection).
+- **Still needs Zuhura/business:** pick the IdP (Tanzania phone-OTP coverage +
+  cost), create the tenant/app, set the env vars as platform secrets. No code
+  change required at that point.

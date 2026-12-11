@@ -32,6 +32,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
       status = exception.status;
       code = exception.code;
       message = exception.message;
+    } else if (
+      exception instanceof Error &&
+      ((exception as { type?: string }).type === 'entity.too.large' ||
+        /entity too large|request entity too large/i.test(exception.message))
+    ) {
+      // Body-parser limit breaches are client errors, not server faults.
+      status = 413;
+      code = 'PAYLOAD_TOO_LARGE';
+      message = 'Request body too large. Please reduce the payload (images max 15MB via upload intents).';
     } else if (exception instanceof InvalidTransitionError) {
       status = 409;
       code = 'INVALID_STATE_TRANSITION';

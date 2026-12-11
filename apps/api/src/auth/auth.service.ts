@@ -20,7 +20,9 @@ import {
   type OrganizationRole,
 } from '@spacecadet/domain';
 import { errors } from '../common/errors.js';
+import { claimsShowMfa, oidcConfigFromEnv, OidcVerifier, type OidcClaims } from './oidc.js';
 import type { Membership, Principal } from './auth.types.js';
+import { PLATFORM_STAFF_ROLES, type PlatformStaffRole } from '@spacecadet/domain';
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12h dev sessions
 const DEV_SECRET_FALLBACK = 'spacecadet-dev-only-secret-change-in-production';
@@ -115,7 +117,11 @@ export class AuthService {
 
   async login(email: string, password: string): Promise<{ token: string; principal: Principal }> {
     if (!this.devAdapterEnabled()) {
-      throw errors.unavailable('Authentication provider is not configured (ADR-002 pending)');
+      throw errors.unavailable(
+        this.getOidcVerifier()
+          ? 'Password login is disabled — use the identity provider (OIDC) login flow'
+          : 'Authentication provider is not configured (ADR-002 pending)',
+      );
     }
     const user = this.devUsers.get(email.toLowerCase());
     if (!user || !this.verifyPassword(password, user.passwordHash)) {
@@ -154,12 +160,78 @@ export class AuthService {
     return { token: this.signToken(user.userId), principal };
   }
 
+  /**
+   * Resolve a Bearer token to a principal.
+   * Order: (1) configured production OIDC verifier (JWKS), (2) dev adapter
+   * tokens — only when the dev adapter is enabled (never in production).
+   * Returns null on any failure; the guard turns that into 401.
+   */
   async resolvePrincipal(token: string): Promise<Principal | null> {
+    const oidcPrincipal = await this.resolveOidcPrincipal(token);
+    if (oidcPrincipal) return oidcPrincipal;
+    if (!this.devAdapterEnabled()) return null;
     const userId = this.verifyToken(token);
     if (!userId) return null;
     const user = [...this.devUsers.values()].find((u) => u.userId === userId);
     if (!user) return null;
     return this.principalFor(user);
+  }
+
+  private oidcVerifier: OidcVerifier | null | undefined;
+
+  private getOidcVerifier(): OidcVerifier | null {
+    if (this.oidcVerifier === undefined) {
+      const config = oidcConfigFromEnv();
+      this.oidcVerifier = config ? new OidcVerifier(config) : null;
+    }
+    return this.oidcVerifier;
+  }
+
+  private async resolveOidcPrincipal(token: string): Promise<Principal | null> {
+    const verifier = this.getOidcVerifier();
+    if (!verifier) return null;
+    let claims: OidcClaims;
+    try {
+      claims = await verifier.verify(token);
+    } catch {
+      return null; // fail closed — guard will 401
+    }
+    await this.ensureOidcUserRow(claims);
+    const memberships = this.membershipStore.get(claims.sub) ?? [];
+    const knownRoles = PLATFORM_STAFF_ROLES as readonly string[];
+    const staffRoles = (Array.isArray(claims.spacecadet_roles) ? claims.spacecadet_roles : [])
+      .filter((r): r is PlatformStaffRole => typeof r === 'string' && knownRoles.includes(r));
+    return {
+      userId: claims.sub,
+      email: claims.email ?? '',
+      displayName: claims.name ?? claims.email ?? claims.sub,
+      memberships,
+      staffRoles,
+      devAdapter: false,
+      mfaVerified: claimsShowMfa(claims),
+    };
+  }
+
+  private async ensureOidcUserRow(claims: OidcClaims): Promise<void> {
+    try {
+      const { users, userProfiles } = await import('@spacecadet/database');
+      const existing = await this.db.select().from(users).where(eq(users.id, claims.sub));
+      if (existing.length === 0) {
+        await this.db.insert(users).values({
+          id: claims.sub,
+          authSubject: claims.sub,
+          email: claims.email ?? null,
+          phoneE164: claims.phone_number ?? null,
+          status: 'active',
+        });
+        await this.db.insert(userProfiles).values({
+          userId: claims.sub,
+          displayName: claims.name ?? claims.email ?? '',
+        });
+      }
+    } catch {
+      /* embedded dev DB without migrations — auth still resolves in-memory */
+    }
   }
 
   private async principalFor(user: DevUserRecord): Promise<Principal> {

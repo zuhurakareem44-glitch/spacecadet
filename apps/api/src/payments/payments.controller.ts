@@ -10,6 +10,7 @@ import { AuthorizationService } from '../auth/authorization.service.js';
 import { CurrentPrincipal } from '../auth/principal.decorator.js';
 import type { Principal } from '../auth/auth.types.js';
 import { PaymentsService } from './payments.service.js';
+import { getActiveProvider, providerStatus } from './providers/registry.js';
 
 const createIntentSchema = z.object({ bookingId: z.string().uuid() });
 const refundSchema = z.object({
@@ -108,5 +109,42 @@ export class PaymentsController {
       payload: body,
       signatureValid: valid,
     });
+  }
+
+  /**
+   * Generic real-provider webhook (ADR-003). Verifies with
+   * PAYMENT_WEBHOOK_SECRET via the generic adapter; returns 503 until the
+   * provider is onboarded, so misrouted traffic fails loudly in ops.
+   */
+  @Post('webhooks/generic_checkout')
+  @Public()
+  async genericWebhook(
+    @Req() req: Request & { rawBody?: string },
+    @Headers('x-webhook-signature') signature: string | undefined,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const provider = getActiveProvider();
+    if (provider.name !== 'generic_checkout') {
+      throw errors.unavailable('generic_checkout provider is not the active payment provider (PAYMENT_PROVIDER)');
+    }
+    const raw = req.rawBody ?? JSON.stringify(body ?? {});
+    const valid = provider.verifySignature(raw, signature);
+    if (!valid) throw errors.forbidden('Invalid webhook signature');
+    const event = provider.parseEvent(body);
+    if (!event.providerEventId) throw errors.validation('Webhook payload needs an event id');
+    const providerAccountId = await this.payments.ensureProviderAccount('generic_checkout');
+    return this.payments.handleWebhook({
+      providerAccountId,
+      providerEventId: event.providerEventId,
+      eventType: event.type,
+      payload: body,
+      signatureValid: valid,
+    });
+  }
+
+  @Get('payments/providers')
+  @ApiBearerAuth()
+  providers() {
+    return { providers: providerStatus() };
   }
 }

@@ -29,3 +29,15 @@ Keep API and database close; pin Vercel dynamic functions near API/data region.
 - **No production Neon project is created until this ADR is Accepted.**
 - Render blueprint (`infrastructure/render/render.yaml`) uses a placeholder region
   that must be replaced by the accepted decision before first deploy.
+
+## Update 2026-12-11 — single-vantage benchmark recorded (canary still required)
+
+`scripts/region-benchmark.mjs` measured TLS+RTT from a Tanzanian network
+(5 samples each, medians): Vercel edge 790ms · Render 624–921ms ·
+Neon console 3443ms (min 961ms — high variance, likely far POP) ·
+Cloudflare 1224ms · baseline anycast 709ms. **Caveat:** front-door/anycast
+RTTs approximate edges, not compute-region latency; Neon console numbers in
+particular do not locate the database region. ADR-001 remains Open until
+canary API+DB pairs in the top-2 candidate regions are measured app-level
+(search p95) from Mwanza/Dar/Kampala/Nairobi/Kigali. Do not create the
+production Neon project on this data alone.

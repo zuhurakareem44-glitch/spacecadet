@@ -11,7 +11,7 @@
  *   escrow or payout custody exists in v1 (PAY-013/014).
  */
 import { Inject, Injectable } from '@nestjs/common';
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import type { SpaceCadetDb } from '@spacecadet/database';
 import {
@@ -39,6 +39,8 @@ import { DB_HANDLE } from '../database/database.module.js';
 import { errors } from '../common/errors.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/auth.types.js';
+import { getActiveProvider, PROVIDERS, sandboxProvider } from './providers/registry.js';
+import { ProviderNotConfiguredError } from './providers/payment-provider.js';
 
 @Injectable()
 export class PaymentsService {
@@ -48,23 +50,40 @@ export class PaymentsService {
   ) {}
 
   sandboxSecret(): string {
-    return process.env['PAYMENT_SANDBOX_SECRET'] ?? 'spacecadet-sandbox-webhook-secret';
+    return sandboxProvider().secret();
   }
 
-  /** Verify a sandbox webhook signature (HMAC over raw body). Real providers
-   *  verify per their scheme behind this same port (ADR-003). */
+  /** Verify a sandbox webhook signature via the sandbox adapter (kept for
+   *  the existing /webhooks/sandbox route + tests). */
   verifySignature(rawBody: string, signature: string | undefined): boolean {
-    if (!signature) return false;
-    const expected = createHmac('sha256', this.sandboxSecret()).update(rawBody).digest('hex');
-    const a = Buffer.from(signature);
-    const b = Buffer.from(expected);
-    return a.length === b.length && timingSafeEqual(a, b);
+    return sandboxProvider().verifySignature(rawBody, signature);
   }
 
   signForTest(rawBody: string): string {
-    return createHmac('sha256', this.sandboxSecret()).update(rawBody).digest('hex');
+    return sandboxProvider().signForTest(rawBody);
   }
 
+  /** Resolve (or create) the provider_accounts row for a provider name. */
+  async ensureProviderAccount(providerName: string): Promise<string> {
+    const existing = await this.db
+      .select()
+      .from(providerAccounts)
+      .where(eq(providerAccounts.provider, providerName));
+    if (existing[0]) return existing[0].id;
+    const meta = PROVIDERS[providerName];
+    const id = randomUUID();
+    await this.db.insert(providerAccounts).values({
+      id,
+      countryCode: 'TZ',
+      provider: providerName,
+      merchantRef: process.env['PAYMENT_MERCHANT_REF'] ?? `${providerName}-merchant`,
+      methodsJson: providerName === 'sandbox' ? ['mobile_money', 'card'] : ['mobile_money', 'card'],
+      isEnabled: meta?.isConfigured() ?? false,
+    });
+    return id;
+  }
+
+  /** @deprecated Use ensureProviderAccount(providerName). Kept for existing callers/tests. */
   async ensureSandboxProviderAccount(): Promise<string> {
     const existing = await this.db
       .select()
@@ -96,7 +115,19 @@ export class PaymentsService {
       .where(eq(paymentIntents.idempotencyKey, input.idempotencyKey));
     if (existing[0]) return this.serializeIntent(existing[0]);
 
-    const providerAccountId = await this.ensureSandboxProviderAccount();
+    // Resolve the active provider FIRST — a misconfigured real provider must
+    // fail the checkout loudly (503), never silently fall back to sandbox
+    // with real money expectations (ADR-003).
+    let provider;
+    try {
+      provider = getActiveProvider();
+    } catch (error) {
+      if (error instanceof ProviderNotConfiguredError) {
+        throw errors.unavailable(error.message);
+      }
+      throw error;
+    }
+    const providerAccountId = await this.ensureProviderAccount(provider.name);
     const id = randomUUID();
     await this.db.insert(paymentIntents).values({
       id,
@@ -106,15 +137,46 @@ export class PaymentsService {
       amountMinor: booking.totalMinor,
       currency: booking.currency,
       refundedMinor: 0n,
-      // Sandbox adapter submits to the (fake) provider immediately.
+      // Adapter submits immediately; confirmation still requires the
+      // verified webhook (PAY-005) — status stays 'processing' until then.
       status: 'processing',
       idempotencyKey: input.idempotencyKey,
     });
+    let chargeResult;
+    try {
+      chargeResult = await provider.charge({
+        intentId: id,
+        bookingId: booking.id,
+        amountMinor: booking.totalMinor,
+        currency: booking.currency as never,
+        idempotencyKey: input.idempotencyKey,
+      });
+    } catch (error) {
+      await this.db.update(paymentIntents).set({ status: 'failed' }).where(eq(paymentIntents.id, id));
+      await this.db.insert(paymentAttempts).values({
+        id: randomUUID(),
+        paymentIntentId: id,
+        status: 'failed',
+        requestJson: { adapter: provider.name, bookingId: booking.id },
+        responseJson: { error: error instanceof Error ? error.message : String(error) },
+      });
+      throw errors.unavailable('Payment provider could not start the checkout. No charge was made — please retry.');
+    }
+    await this.db
+      .update(paymentIntents)
+      .set({ providerReference: chargeResult.providerReference })
+      .where(eq(paymentIntents.id, id));
     await this.db.insert(paymentAttempts).values({
       id: randomUUID(),
       paymentIntentId: id,
-      status: 'created',
-      requestJson: { adapter: 'sandbox', bookingId: booking.id },
+      status: 'sent_to_provider',
+      providerReference: chargeResult.providerReference,
+      requestJson: { adapter: provider.name, bookingId: booking.id },
+      responseJson: {
+        status: chargeResult.status,
+        ...(chargeResult.checkoutUrl ? { checkoutUrl: chargeResult.checkoutUrl } : {}),
+        ...(chargeResult.promptReference ? { promptReference: chargeResult.promptReference } : {}),
+      },
     });
     void this.audit.record({
       actorUserId: principal.userId,
@@ -431,6 +493,7 @@ export class PaymentsService {
       refundedMinor: row.refundedMinor.toString(),
       refundableMinor: (row.amountMinor - row.refundedMinor).toString(),
       status: row.status,
+      providerReference: row.providerReference ?? null,
       idempotencyKey: row.idempotencyKey,
     };
   }
