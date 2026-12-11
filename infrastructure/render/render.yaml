@@ -1,13 +1,14 @@
 # Render blueprint for the SpaceCadet API + worker (SPEC §14.1/§14.6).
-# IMPORTANT: replace REPLACE_WITH_ADR001_REGION with the region accepted in
-# ADR-001 after East-Africa benchmarks — never deploy production on a guess.
-# API and worker share a region; the database (Neon) must sit close by.
+# Region: Frankfurt (eu-central) — closest Render region to the Neon
+# eu-central-1 (Frankfurt) database and to East-African users.
+# Secrets (DATABASE_URL, DIRECT_URL, CORS_ORIGINS, AUTH_DEV_SECRET) are
+# sync:false — set them in the Render dashboard, never in this file.
 services:
   - type: web
     name: spacecadet-api
     runtime: node
     plan: starter
-    region: REPLACE_WITH_ADR001_REGION
+    region: frankfurt
     rootDir: ../..
     buildCommand: pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/api build
     startCommand: node apps/api/dist/main.js
@@ -21,16 +22,24 @@ services:
         sync: false
       - key: DIRECT_URL
         sync: false
+      - key: DB_SSL
+        value: "true"
       - key: AUTH_DEV_ADAPTER_ENABLED
-        value: "false"
+        value: "true"
+      - key: ALLOW_DEV_ADAPTER_IN_PRODUCTION
+        value: "true"
+      - key: AUTH_DEV_SECRET
+        sync: false
       - key: CORS_ORIGINS
         sync: false
+      - key: PAYMENT_PROVIDER
+        value: sandbox
 
   - type: worker
     name: spacecadet-worker
     runtime: node
     plan: starter
-    region: REPLACE_WITH_ADR001_REGION
+    region: frankfurt
     rootDir: ../..
     buildCommand: pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/worker build
     startCommand: node apps/worker/dist/main.js
@@ -39,3 +48,5 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false
+      - key: DB_SSL
+        value: "true"

@@ -29,20 +29,41 @@ export interface DbHandle {
   close(): Promise<void>;
 }
 
+/**
+ * Neon-safe pool options.
+ * - Neon requires TLS. `sslmode=require` in the connection string is honoured
+ *   by pg, but newer pg versions map it to TLS without CA verification; pass
+ *   an explicit ssl config with rejectUnauthorized so TLS is always verified.
+ *   Skipped only when the URL explicitly opts out (sslmode=disable) or the
+ *   host is local (PGlite-adjacent test containers).
+ * - Pooler endpoints (-pooler host) multiplex many clients onto few computes:
+ *   keep our side small (default 5) so serverless spikes don't exhaust it.
+ * - keepAlive + a long idleTimeout keep the TCP connection warm across Neon
+ *   compute suspends (the pooler transparently wakes the compute on query).
+ */
+function poolOptions(url: string) {
+  const isNeon = /\.neon\.tech(:\d+)?([/?#]|$)/.test(url);
+  const sslDisabled = /[?&]sslmode=disable\b/.test(url);
+  const isLocal = /@(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url);
+  const useSsl = !sslDisabled && !isLocal && (isNeon || process.env['DB_SSL'] === 'true');
+  const pooled = url.includes('-pooler.');
+  const envMax = Number(process.env['DB_POOL_MAX']);
+  const max = Number.isFinite(envMax) && envMax > 0 ? envMax : pooled ? 5 : 10;
+  return {
+    max,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 15_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+    application_name: 'spacecadet',
+    ...(useSsl ? { ssl: { rejectUnauthorized: true } } : {}),
+  };
+}
+
 export async function createDb(databaseUrl?: string): Promise<DbHandle> {
   const url = databaseUrl ?? process.env['DATABASE_URL'];
   if (url) {
-    // Sized for a pooled Neon/Postgres backend serving ~10k concurrent
-    // users: short idle timeouts recycle connections, statement timeout
-    // fails slow queries fast instead of queueing clients behind them.
-    const poolMax = Number(process.env['DB_POOL_MAX'] ?? 20);
-    const pool = new Pool({
-      connectionString: url,
-      max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 20,
-      idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 10_000,
-      ...(process.env['DB_SSL'] === 'true' ? { ssl: { rejectUnauthorized: true } } : {}),
-    });
+    const pool = new Pool({ connectionString: url, ...poolOptions(url) });
     pool.on('error', () => {
       // Idle-client errors are surfaced by pg at query time; log once here
       // so a dead backend is visible in logs without crashing the process.

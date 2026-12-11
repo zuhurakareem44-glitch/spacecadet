@@ -96,7 +96,15 @@ export class AuthService {
   }
 
   devAdapterEnabled(): boolean {
-    return process.env['NODE_ENV'] !== 'production' && process.env['AUTH_DEV_ADAPTER_ENABLED'] !== 'false';
+    // Explicit opt-in only: the dev adapter (seeded demo accounts, HMAC dev
+    // tokens) must never be reachable in a production deployment unless the
+    // operator deliberately sets ALLOW_DEV_ADAPTER_IN_PRODUCTION=true
+    // (e.g. a public demo). NODE_ENV=production alone disables it.
+    if (process.env['AUTH_DEV_ADAPTER_ENABLED'] === 'false') return false;
+    if (process.env['NODE_ENV'] === 'production') {
+      return process.env['ALLOW_DEV_ADAPTER_IN_PRODUCTION'] === 'true';
+    }
+    return true;
   }
 
   private secret(): string {

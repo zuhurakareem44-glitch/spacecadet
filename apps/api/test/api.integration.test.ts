@@ -43,18 +43,18 @@ beforeAll(async () => {
   await app.init();
   server = app.getHttpServer();
 
-  // Seed demo marketplace (5 listings) exactly like local dev does.
+  // Seed professional catalogue (11 listings) exactly like local dev does.
   await request(server).post('/api/v1/demo/seed').expect(201);
 
   sellerToken = await login('seller@spacecadet.example');
   customerToken = await login('zuhura@spacecadet.example');
   adminToken = await login('admin@spacecadet.example');
 
-  const listings = await request(server).get('/api/v1/listings?limit=10').expect(200);
+  const listings = await request(server).get('/api/v1/listings?limit=20').expect(200);
   const items = (listings.body as { items: Array<{ id: string; title: string; offers: Array<{ id: string; transactionMode: string }> }> }).items;
-  expect(items.length).toBeGreaterThanOrEqual(5);
-  const apartment = items.find((i) => i.title.includes('Sunny serviced apartment'));
-  const land = items.find((i) => i.title.includes('Residential plot'));
+  expect(items.length).toBeGreaterThanOrEqual(11);
+  const apartment = items.find((i) => i.title.includes('Lake-View Executive Apartment'));
+  const land = items.find((i) => i.title.includes('Igoma Residential Plot'));
   apartmentListingId = apartment!.id;
   apartmentOfferId = apartment!.offers[0]!.id;
   landOfferId = land!.offers[0]!.id;
@@ -113,7 +113,7 @@ describe('booking engine §15.2', () => {
     // Seller edits price via API (needs org permission — dev seller has none,
     // so this asserts the guard; snapshot integrity is proven in domain tests).
     const before = await request(server).get(`/api/v1/bookings/${bookingId}`).set('Authorization', `Bearer ${customerToken}`).expect(200);
-    expect((before.body as { totalMinor: string }).totalMinor).toBe('9000000'); // 85,000.00 + 5,000.00 fee
+    expect((before.body as { totalMinor: string }).totalMinor).toBe('18500000'); // 180,000.00 + 5,000.00 fee
   });
 
   it('case 3+2: signed webhook captures once; duplicates are deduplicated; booking confirms', async () => {
