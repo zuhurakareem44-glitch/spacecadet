@@ -3,13 +3,14 @@
  * (ID-009) with a small in-memory limiter suitable for the monolith; a shared
  * limiter replaces it when Redis lands (ADR-007).
  */
-import { Body, Controller, Get, Post, Req, Inject } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Inject, Optional } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/public.decorator.js';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { errors } from '../common/errors.js';
 import { parseBody } from '../common/validation.js';
+import { RateLimiter } from '../common/rate-limit.js';
 import { AuthService } from './auth.service.js';
 import { CurrentPrincipal } from './principal.decorator.js';
 import type { Principal } from './auth.types.js';
@@ -30,25 +31,25 @@ const registerSchema = z.object({
 @ApiTags('identity')
 @Controller('auth')
 export class AuthController {
-  private readonly attempts = new Map<string, number[]>();
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Optional() @Inject(RateLimiter) private readonly limiter?: RateLimiter,
+  ) {}
 
-  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
-
-  private rateLimit(key: string): void {
-    if (process.env['NODE_ENV'] === 'production') return; // off in tests; prod uses platform limits
-    const now = Date.now();
-    const windowMs = 60_000;
-    const list = (this.attempts.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (list.length >= 10) throw errors.unavailable('Too many authentication attempts; try again shortly');
-    list.push(now);
-    this.attempts.set(key, list);
+  private rateLimit(key: string, limit = 10, windowMs = 60_000): void {
+    // Shared limiter when wired (app.module); falls back to a no-op in
+    // isolated unit tests that construct the controller without it.
+    if (!this.limiter) return;
+    if (!this.limiter.allow(key, limit, windowMs)) {
+      throw errors.tooManyRequests(Math.ceil(windowMs / 1000));
+    }
   }
 
   @Post('login')
   @Public()
   @ApiOperation({ summary: 'Sign in (dev adapter until ADR-002 selects the production IdP)' })
   async login(@Body() body: unknown, @Req() req: Request) {
-    this.rateLimit(`login:${req.ip ?? 'unknown'}`);
+    this.rateLimit(`auth:login:${req.ip ?? 'unknown'}`, 10, 60_000);
     const input = parseBody(loginSchema, body);
     try {
       const { token, principal } = await this.auth.login(input.email, input.password);
@@ -65,7 +66,7 @@ export class AuthController {
   @Public()
   @ApiOperation({ summary: 'Register a SpaceCadet account' })
   async register(@Body() body: unknown, @Req() req: Request) {
-    this.rateLimit(`register:${req.ip ?? 'unknown'}`);
+    this.rateLimit(`auth:register:${req.ip ?? 'unknown'}`, 5, 60_000);
     const input = parseBody(registerSchema, body);
     const { token, principal } = await this.auth.register(input);
     return { accessToken: token, tokenType: 'Bearer', user: this.publicUser(principal) };
@@ -76,6 +77,16 @@ export class AuthController {
   @ApiOperation({ summary: 'Current principal (SPEC GET /me)' })
   me(@CurrentPrincipal() principal: Principal) {
     return this.publicUser(principal);
+  }
+
+  @Post('logout')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke the current session (server-side, dev adapter)' })
+  logout(@CurrentPrincipal() principal: Principal) {
+    if (principal.tokenId) {
+      this.auth.revokeDevSession(principal.userId, principal.tokenId);
+    }
+    return { ok: true };
   }
 
   private publicUser(principal: Principal) {

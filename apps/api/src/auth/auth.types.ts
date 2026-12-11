@@ -20,4 +20,6 @@ export interface Principal {
   /** True when the session was established via the dev adapter (ADR-002 interim). */
   readonly devAdapter: boolean;
   readonly mfaVerified: boolean;
+  /** Dev-adapter session id (jti) for per-session revoke; null for OIDC. */
+  readonly tokenId: string | null;
 }

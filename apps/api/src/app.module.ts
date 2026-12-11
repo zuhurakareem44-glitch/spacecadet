@@ -7,6 +7,7 @@
 import { Module } from '@nestjs/common';
 import type { SpaceCadetDb } from '@spacecadet/database';
 import { DatabaseModule, DB_HANDLE } from './database/database.module.js';
+import { RateLimiter } from './common/rate-limit.js';
 import { AuditService } from './audit/audit.service.js';
 import { AuthService } from './auth/auth.service.js';
 import { AuthorizationService } from './auth/authorization.service.js';
@@ -34,6 +35,8 @@ import { ReviewsController } from './reviews/reviews.controller.js';
 import { OpsController } from './ops/ops.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { DemoController } from './demo/demo.controller.js';
+import { AccountService } from './account/account.service.js';
+import { AccountController } from './account/account.controller.js';
 
 @Module({
   imports: [DatabaseModule],
@@ -52,8 +55,13 @@ import { DemoController } from './demo/demo.controller.js';
     OpsController,
     HealthController,
     DemoController,
+    AccountController,
   ],
   providers: [
+    {
+      provide: RateLimiter,
+      useFactory: () => new RateLimiter(),
+    },
     {
       provide: AuditService,
       useFactory: (db: SpaceCadetDb) => new AuditService(db),
@@ -120,6 +128,12 @@ import { DemoController } from './demo/demo.controller.js';
       provide: ReviewsService,
       useFactory: (db: SpaceCadetDb, audit: AuditService) => new ReviewsService(db, audit),
       inject: [DB_HANDLE, AuditService],
+    },
+    {
+      provide: AccountService,
+      useFactory: (db: SpaceCadetDb, audit: AuditService, auth: AuthService, authz: AuthorizationService) =>
+        new AccountService(db, audit, auth, authz),
+      inject: [DB_HANDLE, AuditService, AuthService, AuthorizationService],
     },
   ],
 })

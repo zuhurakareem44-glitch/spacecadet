@@ -12,3 +12,4 @@ export * from './phone.js';
 export * from './booking.js';
 export * from './payments.js';
 export * from './outbox.js';
+export * from './account-types.js';
