@@ -65,9 +65,30 @@ export class PartiesService {
     for (const membership of memberships) {
       const partyRows = await this.db.select().from(parties).where(eq(parties.id, membership.partyId));
       const party = partyRows[0];
-      if (party) rows.push({ id: party.id, kind: party.kind, displayName: party.displayName, role: membership.role });
+      if (party) {
+        rows.push({ id: party.id, kind: party.kind, displayName: party.displayName, role: membership.role });
+      }
     }
     return rows;
+  }
+
+  /**
+   * The caller's own individual party (or null until one has been created).
+   * The web listing flow uses this to offer "list as yourself" alongside
+   * organizations without forcing account creation steps.
+   */
+  async myPersonalParty(principal: Principal) {
+    for (const membership of principal.memberships.filter((m) => m.status === 'active')) {
+      const partyRows = await this.db
+        .select()
+        .from(parties)
+        .where(eq(parties.id, membership.partyId));
+      const party = partyRows[0];
+      if (party && party.kind === 'individual') {
+        return { id: party.id, kind: party.kind, displayName: party.displayName, role: membership.role };
+      }
+    }
+    return null;
   }
 
   async inviteMember(

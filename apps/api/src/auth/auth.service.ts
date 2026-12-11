@@ -22,11 +22,35 @@ import {
 } from '@spacecadet/domain';
 import { errors } from '../common/errors.js';
 import { claimsShowMfa, oidcConfigFromEnv, OidcVerifier, type OidcClaims } from './oidc.js';
+
+const GOOGLE_ISSUER = 'https://accounts.google.com';
+const GOOGLE_JWKS_URI = 'https://www.googleapis.com/oauth2/v3/certs';
 import type { Membership, Principal } from './auth.types.js';
 import { PLATFORM_STAFF_ROLES, type PlatformStaffRole } from '@spacecadet/domain';
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12h dev sessions
 const DEV_SECRET_FALLBACK = 'spacecadet-dev-only-secret-change-in-production';
+
+/** Self-selected account kind at signup (privilege tiers derive separately). */
+export type SignupAccountKind = 'customer' | 'seller';
+
+export interface SellerApplication {
+  userId: string;
+  email: string;
+  displayName: string;
+  businessName: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  appliedAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+}
+
+interface VerificationTokenRecord {
+  userId: string;
+  email: string;
+  expiresAt: number;
+  kind: 'email-verify';
+}
 
 interface DevUserRecord {
   userId: string;
@@ -36,6 +60,12 @@ interface DevUserRecord {
   phoneE164: string | null;
   /** Bumped on password change / sign-out-everywhere / deletion. */
   tokenVersion: number;
+  /** Chosen at signup; sellers must additionally be admin-approved to list. */
+  accountKind: SignupAccountKind;
+  emailVerified: boolean;
+  /** Seller approval state (only meaningful for accountKind=seller). */
+  sellerStatus: 'not_applied' | 'pending' | 'approved' | 'rejected';
+  sellerBusinessName: string | null;
 }
 
 export interface DevSessionInfo {
@@ -58,6 +88,8 @@ export class AuthService {
   private readonly devSessionIssuedAt = new Map<string, string>();
   /** Tombstoned emails (deleted accounts) — re-registration is refused. */
   private readonly deletedEmails = new Set<string>();
+  /** Outstanding email-verification tokens (raw token → record). */
+  private readonly verificationTokens = new Map<string, VerificationTokenRecord>();
 
   constructor(@Inject(DB_HANDLE) private readonly db: SpaceCadetDb) {
     this.seedDevAccounts();
@@ -118,6 +150,12 @@ export class AuthService {
         passwordHash: this.hashPassword(account.password),
         phoneE164: account.phone,
         tokenVersion: 0,
+        // Seeded demo accounts are pre-approved + verified so local flows
+        // (and the existing test suite) keep working unchanged.
+        accountKind: account.email === 'zuhura@spacecadet.example' ? 'customer' : 'seller',
+        emailVerified: true,
+        sellerStatus: account.email === 'zuhura@spacecadet.example' ? 'not_applied' : 'approved',
+        sellerBusinessName: null,
       });
       this.membershipStore.set(userId, []);
     }
@@ -157,7 +195,11 @@ export class AuthService {
     displayName: string;
     phone?: string;
     countryCode?: string;
-  }): Promise<{ token: string; principal: Principal }> {
+    /** Chosen account type at signup (default customer). */
+    accountKind?: SignupAccountKind;
+    /** Optional business name for seller signups. */
+    businessName?: string;
+  }): Promise<{ token: string; principal: Principal; verificationToken: string }> {
     if (!this.devAdapterEnabled()) {
       throw errors.unavailable('Registration provider is not configured (ADR-002 pending)');
     }
@@ -170,6 +212,7 @@ export class AuthService {
       );
     }
     const phoneE164 = input.phone ? normalizePhone(input.phone, input.countryCode ?? 'TZ') : null;
+    const accountKind: SignupAccountKind = input.accountKind === 'seller' ? 'seller' : 'customer';
     const user: DevUserRecord = {
       userId: randomUUID(),
       email,
@@ -177,12 +220,190 @@ export class AuthService {
       passwordHash: this.hashPassword(input.password),
       phoneE164,
       tokenVersion: 0,
+      accountKind,
+      emailVerified: false,
+      sellerStatus: accountKind === 'seller' ? 'pending' : 'not_applied',
+      sellerBusinessName: input.businessName?.trim() ? input.businessName.trim().slice(0, 200) : null,
     };
     this.devUsers.set(email, user);
     this.membershipStore.set(user.userId, []);
     await this.ensureUserRow(user);
     const principal = await this.principalFor(user);
-    return { token: this.signToken(user.userId), principal };
+    const verificationToken = this.issueVerificationToken(user);
+    // In production the token is emailed (dev adapter: returned + logged
+    // so local flows can complete; never when NODE_ENV=production since
+    // the dev adapter itself is disabled there).
+    process.stdout.write(
+      `[dev-auth] email verification for ${email}: ${verificationToken}\n`,
+    );
+    return { token: this.signToken(user.userId), principal, verificationToken };
+  }
+
+  /** Issue a single-use email verification token (24h TTL). */
+  private issueVerificationToken(user: DevUserRecord): string {
+    const token = randomUUID();
+    this.verificationTokens.set(token, {
+      userId: user.userId,
+      email: user.email,
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      kind: 'email-verify',
+    });
+    return token;
+  }
+
+  /** Verify an email token → marks the account verified (idempotent-safe). */
+  verifyEmailToken(token: string): { email: string } {
+    const record = this.verificationTokens.get(token);
+    if (!record || record.expiresAt < Date.now() || record.kind !== 'email-verify') {
+      throw errors.validation('Verification link is invalid or has expired. Request a new one.');
+    }
+    this.verificationTokens.delete(token);
+    const user = [...this.devUsers.values()].find((u) => u.userId === record.userId);
+    if (!user) throw errors.validation('Verification link is invalid or has expired. Request a new one.');
+    user.emailVerified = true;
+    return { email: user.email };
+  }
+
+  /** Resend a verification email (enumeration-safe: always ok). */
+  resendVerification(email: string): { ok: true; verificationToken?: string } {
+    const user = this.devUsers.get(email.toLowerCase());
+    if (!user || user.emailVerified) return { ok: true };
+    const verificationToken = this.issueVerificationToken(user);
+    process.stdout.write(`[dev-auth] email verification for ${user.email}: ${verificationToken}\n`);
+    return { ok: true, verificationToken };
+  }
+
+  /** Seller applications awaiting decision (staff ops queue). */
+  listSellerApplications(status?: string): SellerApplication[] {
+    return [...this.devUsers.values()]
+      .filter((u) => u.accountKind === 'seller')
+      .filter((u) => !status || u.sellerStatus === status)
+      .map((u) => ({
+        userId: u.userId,
+        email: u.email,
+        displayName: u.displayName,
+        businessName: u.sellerBusinessName,
+        status: u.sellerStatus === 'approved' ? 'approved' : u.sellerStatus === 'rejected' ? 'rejected' : 'pending',
+        appliedAt: new Date().toISOString(),
+        decidedAt: u.sellerStatus === 'approved' || u.sellerStatus === 'rejected' ? new Date().toISOString() : null,
+        decidedBy: null,
+      }));
+  }
+
+  decideSellerApplication(userId: string, decision: 'approved' | 'rejected'): SellerApplication {
+    const user = [...this.devUsers.values()].find((u) => u.userId === userId);
+    if (!user || user.accountKind !== 'seller') throw errors.notFound('Seller application');
+    user.sellerStatus = decision;
+    return {
+      userId: user.userId,
+      email: user.email,
+      displayName: user.displayName,
+      businessName: user.sellerBusinessName,
+      status: decision,
+      appliedAt: new Date().toISOString(),
+      decidedAt: new Date().toISOString(),
+      decidedBy: null,
+    };
+  }
+
+  /** Snapshot of a user's signup/verification/approval state. */
+  signupStateFor(userId: string): {
+    accountKind: SignupAccountKind;
+    emailVerified: boolean;
+    sellerStatus: DevUserRecord['sellerStatus'];
+    sellerBusinessName: string | null;
+  } | null {
+    const user = [...this.devUsers.values()].find((u) => u.userId === userId);
+    if (!user) return null;
+    return {
+      accountKind: user.accountKind,
+      emailVerified: user.emailVerified,
+      sellerStatus: user.sellerStatus,
+      sellerBusinessName: user.sellerBusinessName,
+    };
+  }
+
+  /** True when the principal may create/publish listings. */
+  canSell(userId: string): boolean {
+    const user = [...this.devUsers.values()].find((u) => u.userId === userId);
+    if (!user) return false; // unknown dev user — listings service decides for OIDC
+    if (user.accountKind === 'customer') return true; // individuals may list as themselves
+    return user.sellerStatus === 'approved';
+  }
+
+  // ── Google sign-in (ID token from Google Identity Services) ──────────
+
+  private googleVerifier: OidcVerifier | null | undefined;
+
+  private getGoogleVerifier(): OidcVerifier | null {
+    if (this.googleVerifier !== undefined) return this.googleVerifier;
+    const clientId = process.env['GOOGLE_CLIENT_ID']?.trim();
+    if (!clientId) {
+      this.googleVerifier = null;
+      return null;
+    }
+    this.googleVerifier = new OidcVerifier({
+      issuer: GOOGLE_ISSUER,
+      clientId,
+      jwksUri: GOOGLE_JWKS_URI,
+      algorithms: ['RS256'],
+    });
+    return this.googleVerifier;
+  }
+
+  /**
+   * Verify a Google ID token and find-or-create the SpaceCadet account.
+   * The token's email is trusted only when Google asserts
+   * email_verified=true. Google accounts are email-verified by definition
+   * (Google verified the address before issuing the token).
+   */
+  async loginWithGoogle(idToken: string): Promise<{ token: string; principal: Principal; isNewUser: boolean }> {
+    if (!this.devAdapterEnabled()) {
+      throw errors.unavailable('Authentication provider is not configured (ADR-002 pending)');
+    }
+    const verifier = this.getGoogleVerifier();
+    if (!verifier) {
+      throw errors.unavailable('Google sign-in is not configured (set GOOGLE_CLIENT_ID)');
+    }
+    let claims: OidcClaims;
+    try {
+      claims = await verifier.verify(idToken);
+    } catch {
+      throw errors.unauthorized();
+    }
+    if (!claims.email || claims.email_verified !== true) {
+      throw errors.forbidden('Google account email is not verified');
+    }
+    const email = claims.email.toLowerCase();
+    const displayName = claims.name ?? email;
+    let user = this.devUsers.get(email);
+    let isNewUser = false;
+    if (!user) {
+      if (this.deletedEmails.has(email)) {
+        throw errors.conflict('EMAIL_DELETED', 'This email belonged to a deleted account and cannot be re-registered');
+      }
+      user = {
+        userId: randomUUID(),
+        email,
+        displayName,
+        passwordHash: this.hashPassword(randomUUID()), // unusable random password; Google-only
+        phoneE164: claims.phone_number ?? null,
+        tokenVersion: 0,
+        accountKind: 'customer',
+        emailVerified: true,
+        sellerStatus: 'not_applied',
+        sellerBusinessName: null,
+      };
+      this.devUsers.set(email, user);
+      this.membershipStore.set(user.userId, []);
+      isNewUser = true;
+    } else {
+      user.emailVerified = true;
+      if (claims.name && claims.name !== user.displayName) user.displayName = claims.name;
+    }
+    await this.ensureUserRow(user);
+    const principal = await this.principalFor(user);
+    return { token: this.signToken(user.userId), principal, isNewUser };
   }
 
   /**

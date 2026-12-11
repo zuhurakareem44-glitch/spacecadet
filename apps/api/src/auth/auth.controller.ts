@@ -3,7 +3,7 @@
  * (ID-009) with a small in-memory limiter suitable for the monolith; a shared
  * limiter replaces it when Redis lands (ADR-007).
  */
-import { Body, Controller, Get, Post, Req, Inject, Optional } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, Inject, Optional } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/public.decorator.js';
 import type { Request } from 'express';
@@ -26,7 +26,16 @@ const registerSchema = z.object({
   displayName: z.string().min(1).max(120),
   phone: z.string().optional(),
   countryCode: z.string().length(2).optional(),
+  /** Account type chosen at signup: customer (default) or seller. */
+  accountKind: z.enum(['customer', 'seller']).optional(),
+  /** Business name for seller signups (shown to the approving admin). */
+  businessName: z.string().max(200).optional(),
 });
+
+const verifyEmailSchema = z.object({ token: z.string().min(1) });
+const resendSchema = z.object({ email: z.string().email() });
+const googleSchema = z.object({ idToken: z.string().min(1) });
+const sellerDecisionSchema = z.object({ decision: z.enum(['approved', 'rejected']) });
 
 @ApiTags('identity')
 @Controller('auth')
@@ -64,12 +73,87 @@ export class AuthController {
 
   @Post('register')
   @Public()
-  @ApiOperation({ summary: 'Register a SpaceCadet account' })
+  @ApiOperation({ summary: 'Register a SpaceCadet account (customer or seller; seller needs admin approval to publish)' })
   async register(@Body() body: unknown, @Req() req: Request) {
     this.rateLimit(`auth:register:${req.ip ?? 'unknown'}`, 5, 60_000);
     const input = parseBody(registerSchema, body);
-    const { token, principal } = await this.auth.register(input);
-    return { accessToken: token, tokenType: 'Bearer', user: this.publicUser(principal) };
+    const { token, principal, verificationToken } = await this.auth.register(input);
+    return {
+      accessToken: token,
+      tokenType: 'Bearer',
+      user: this.publicUser(principal),
+      // Dev adapter returns the token so local flows can complete without
+      // an SMTP server; production emails the link instead (ADR-002).
+      verificationToken: process.env['NODE_ENV'] === 'production' ? undefined : verificationToken,
+      emailVerified: false,
+    };
+  }
+
+  @Post('verify-email')
+  @Public()
+  @ApiOperation({ summary: 'Verify email address with the token from the verification email' })
+  verifyEmail(@Body() body: unknown, @Req() req: Request) {
+    this.rateLimit(`auth:verify:${req.ip ?? 'unknown'}`, 10, 60_000);
+    const input = parseBody(verifyEmailSchema, body);
+    const { email } = this.auth.verifyEmailToken(input.token);
+    return { ok: true, email, emailVerified: true };
+  }
+
+  @Post('resend-verification')
+  @Public()
+  @ApiOperation({ summary: 'Resend the verification email (enumeration-safe)' })
+  resendVerification(@Body() body: unknown, @Req() req: Request) {
+    this.rateLimit(`auth:resend:${req.ip ?? 'unknown'}`, 3, 60_000);
+    const input = parseBody(resendSchema, body);
+    const result = this.auth.resendVerification(input.email);
+    return {
+      ok: true,
+      // Dev adapter returns the fresh token for local testing only.
+      verificationToken: process.env['NODE_ENV'] === 'production' ? undefined : result.verificationToken,
+    };
+  }
+
+  @Post('google')
+  @Public()
+  @ApiOperation({ summary: 'Sign in with a Google ID token (Google Identity Services)' })
+  async googleLogin(@Body() body: unknown, @Req() req: Request) {
+    this.rateLimit(`auth:google:${req.ip ?? 'unknown'}`, 10, 60_000);
+    const input = parseBody(googleSchema, body);
+    const { token, principal, isNewUser } = await this.auth.loginWithGoogle(input.idToken);
+    return {
+      accessToken: token,
+      tokenType: 'Bearer',
+      user: this.publicUser(principal),
+      isNewUser,
+      emailVerified: true, // Google verified the address
+    };
+  }
+
+  private assertPlatformAdmin(principal: Principal): void {
+    if (!principal.staffRoles.includes('platform_administrator')) {
+      throw errors.forbidden('Platform administrator permission required');
+    }
+  }
+
+  @Get('seller-applications')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Seller applications awaiting admin decision (platform.admin)' })
+  sellerApplications(@CurrentPrincipal() principal: Principal) {
+    this.assertPlatformAdmin(principal);
+    return this.auth.listSellerApplications();
+  }
+
+  @Post('seller-applications/:userId/decision')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Approve or reject a seller application (platform.admin)' })
+  sellerDecision(
+    @CurrentPrincipal() principal: Principal,
+    @Body() body: unknown,
+    @Param('userId') userId: string,
+  ) {
+    this.assertPlatformAdmin(principal);
+    const input = parseBody(sellerDecisionSchema, body);
+    return this.auth.decideSellerApplication(userId, input.decision);
   }
 
   @Get('me')
@@ -90,6 +174,7 @@ export class AuthController {
   }
 
   private publicUser(principal: Principal) {
+    const signup = this.auth.signupStateFor(principal.userId);
     return {
       id: principal.userId,
       email: principal.email,
@@ -97,6 +182,10 @@ export class AuthController {
       memberships: principal.memberships,
       staffRoles: principal.staffRoles,
       devAdapter: principal.devAdapter,
+      accountKind: signup?.accountKind ?? 'customer',
+      emailVerified: signup?.emailVerified ?? principal.devAdapter === false,
+      sellerStatus: signup?.sellerStatus ?? 'not_applied',
+      sellerBusinessName: signup?.sellerBusinessName ?? null,
     };
   }
 }

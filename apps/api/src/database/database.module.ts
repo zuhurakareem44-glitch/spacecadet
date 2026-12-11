@@ -30,9 +30,19 @@ async function applyMigrationsToPglite(handle: DbHandle): Promise<void> {
   const client = (handle.db as unknown as { $client: { query: (sql: string) => Promise<unknown> } }).$client;
   for (const file of files) {
     const sqlText = await readFile(join(migrationsDir, file), 'utf8');
-    for (const statement of sqlText.split('--> statement-breakpoint')) {
-      const trimmed = statement.trim();
-      if (trimmed) await client.query(trimmed);
+    // PGlite's pg-protocol layer rejects multi-command prepared statements.
+    // Split on the breakpoint markers FIRST (the marker line itself starts
+    // with `--`, so filtering comments before splitting would erase every
+    // marker and glue the whole file into one chunk), then strip any
+    // remaining full-line comments inside each chunk.
+    for (const rawChunk of sqlText.split('--> statement-breakpoint')) {
+      const cleaned = rawChunk
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('--'))
+        .join('\n')
+        .trim()
+        .replace(/;\s*$/, '');
+      if (cleaned) await client.query(cleaned);
     }
   }
 }

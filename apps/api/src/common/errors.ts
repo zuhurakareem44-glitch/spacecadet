@@ -32,6 +32,8 @@ export const errors = {
     new ConflictException({ code, message }),
   unavailable: (message = 'temporarily unavailable') =>
     new ServiceUnavailableException({ code: 'UNAVAILABLE', message }),
+  tooManyRequests: (retryAfterSeconds = 60) =>
+    new ApiError(429, 'RATE_LIMITED', 'Too many requests — please slow down and retry shortly'),
 };
 
 export function errorBody(code: string, message: string, correlationId: string) {

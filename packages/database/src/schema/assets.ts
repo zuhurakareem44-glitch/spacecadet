@@ -122,9 +122,29 @@ export const propertyDetails = pgTable('property_details', {
   plotAreaSqm: doublePrecision('plot_area_sqm'),
   bedrooms: integer('bedrooms'),
   bathrooms: integer('bathrooms'),
+  toilets: integer('toilets'),
+  kitchens: integer('kitchens'),
+  floors: integer('floors'),
+  yearBuilt: integer('year_built'),
+  builtInWardrobes: boolean('built_in_wardrobes'),
+  waterHeater: boolean('water_heater'),
+  balconyOrTerrace: boolean('balcony_or_terrace'),
+  sharedPool: boolean('shared_pool'),
+  fittedKitchen: boolean('fitted_kitchen'),
+  servantQuarter: boolean('servant_quarter'),
+  petsAllowed: boolean('pets_allowed'),
+  availableFrom: text('available_from'),
   condition: text('condition'),
   furnished: text('furnished'), // furnished | unfurnished | partially_furnished
   hasParking: boolean('has_parking'),
+  parkingSpaces: integer('parking_spaces'),
+  amenities: jsonb('amenities').notNull().default([]),
+  utilities: jsonb('utilities').notNull().default([]),
+  securityFeatures: jsonb('security_features').notNull().default([]),
+  /** Additional charges are seller-stated; never folded into headline price. */
+  additionalChargesNotes: text('additional_charges_notes'),
+  availabilityNotes: text('availability_notes'),
+  termsNotes: text('terms_notes'),
 });
 
 export const accommodationDetails = pgTable('accommodation_details', {
@@ -136,12 +156,25 @@ export const accommodationDetails = pgTable('accommodation_details', {
   bedrooms: integer('bedrooms'),
   beds: integer('beds'),
   bathrooms: integer('bathrooms'),
+  toilets: integer('toilets'),
+  ensuiteBathrooms: integer('ensuite_bathrooms'),
+  kitchenAccess: text('kitchen_access'), // full_kitchen | kitchenette | shared_kitchen | none
+  petsAllowed: boolean('pets_allowed'),
   amenities: jsonb('amenities').notNull().default([]),
   houseRules: text('house_rules'),
   checkInPolicy: text('check_in_policy'),
   checkOutPolicy: text('check_out_policy'),
   minStayNights: integer('min_stay_nights'),
   maxStayNights: integer('max_stay_nights'),
+  floorAreaSqm: doublePrecision('floor_area_sqm'),
+  furnished: text('furnished'),
+  hasParking: boolean('has_parking'),
+  parkingSpaces: integer('parking_spaces'),
+  utilities: jsonb('utilities').notNull().default([]),
+  securityFeatures: jsonb('security_features').notNull().default([]),
+  condition: text('condition'),
+  availabilityNotes: text('availability_notes'),
+  additionalChargesNotes: text('additional_charges_notes'),
 });
 
 export const landDetails = pgTable('land_details', {
@@ -155,10 +188,22 @@ export const landDetails = pgTable('land_details', {
   areaUnit: text('area_unit').notNull().default('sqm'),
   areaSqmNormalized: doublePrecision('area_sqm_normalized'),
   hasRoadAccess: text('has_road_access'),
+  hasElectricity: text('has_electricity'), // on_plot | nearby | none | unknown
+  hasWater: text('has_water'), // on_plot | nearby | none | unknown
+  fenced: boolean('fenced'),
+  titled: text('titled'), // titled | right_of_occupancy | customary | unclear | unknown
   utilitiesNotes: text('utilities_notes'),
   terrainNotes: text('terrain_notes'),
   /** unreviewed | document_reviewed | location_visited — never "legally cleared". */
   evidenceState: text('evidence_state').notNull().default('unreviewed'),
+  landType: text('land_type'), // residential | agricultural | commercial | mixed
+  plotReference: text('plot_reference'),
+  intendedUse: text('intended_use'),
+  zoningNotes: text('zoning_notes'),
+  boundaryNotes: text('boundary_notes'),
+  coordinatesNote: text('coordinates_note'),
+  documentationNotes: text('documentation_notes'),
+  saleOrLeaseTerms: text('sale_or_lease_terms'),
 });
 
 export const vehicleDetails = pgTable('vehicle_details', {
@@ -177,6 +222,17 @@ export const vehicleDetails = pgTable('vehicle_details', {
   condition: text('condition'),
   /** Registration status is not the registration number (private table below). */
   registrationStatus: text('registration_status'),
+  vehicleCategory: text('vehicle_category'), // car | van | suv | pickup | motorcycle | truck
+  engineCapacityCc: integer('engine_capacity_cc'),
+  insuranceStatus: text('insurance_status'),
+  rentalAvailability: text('rental_availability'),
+  driverOptions: text('driver_options'), // self_drive | chauffeur | either
+  rentalConditionsNotes: text('rental_conditions_notes'),
+  drivetrain: text('drivetrain'), // fwd | rwd | awd | 4wd
+  colour: text('colour'),
+  seatingCapacity: integer('seating_capacity'),
+  features: jsonb('features').notNull().default([]),
+  serviceHistoryNotes: text('service_history_notes'),
 });
 
 export const equipmentDetails = pgTable('equipment_details', {
@@ -191,6 +247,16 @@ export const equipmentDetails = pgTable('equipment_details', {
   requiresOperator: text('requires_operator'),
   deliveryOptions: jsonb('delivery_options').notNull().default([]),
   safetyRequirements: text('safety_requirements'),
+  year: integer('year'),
+  technicalSpecs: text('technical_specs'),
+  powerRequirements: text('power_requirements'),
+  rentalOrSaleTerms: text('rental_or_sale_terms'),
+  availabilityNotes: text('availability_notes'),
+  deliveryNotes: text('delivery_notes'),
+  modelYear: integer('model_year'),
+  serialNumberMasked: text('serial_number_masked'),
+  fuelType: text('fuel_type'),
+  transportNotes: text('transport_notes'),
 });
 
 /** Restricted identifiers (registration/chassis/document refs). Never public. */

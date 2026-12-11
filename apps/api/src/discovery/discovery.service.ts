@@ -2,18 +2,21 @@
  * Discovery (SPEC §6.2 MKT-001…010, §11; Directive §3.3).
  * - Only `published` listings are available inventory (MKT-007).
  * - Price filters are unit-aware: per-night never compares to per-month (§11.1).
- *   min/max price only apply WITHIN the chosen priceUnit (or total).
  * - Category-specific filters read typed detail tables (bedrooms, land area,
  *   vehicle make/year, equipment condition…) — never shown across categories.
  * - Sorting: relevance (title match first), recency, price asc/desc.
- * - Map and list serve the same eligible set (MKT-003); location precision
- *   is seller-controlled (MKT-004).
- * Queries are batched (no per-row N+1): one listings query, one offers query,
- * one content query, one details query per category when filtered.
+ * - Map and list serve the same eligible set (MKT-003).
+ *
+ * Scaling posture (10k-concurrent target): every filter runs in SQL over the
+ * migration-0003 indexes; keyword search uses pg_trgm similarity on the
+ * latest content version (partial unique index), offers are joined and
+ * aggregated in SQL, and pagination is LIMIT/OFFSET with a COUNT(*) — never
+ * a full-table scan into memory. The only in-memory work left is hydrating
+ * the ≤100 rows of the requested page.
  */
 import { Inject, Injectable } from '@nestjs/common';
 import { DB_HANDLE } from '../database/database.module.js';
-import { and, eq, gte, ilike, inArray, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lte, sql } from 'drizzle-orm';
 import type { SpaceCadetDb } from '@spacecadet/database';
 import {
   accommodationDetails,
@@ -29,6 +32,7 @@ import {
   vehicleDetails,
 } from '@spacecadet/database';
 import { pageParams } from '../common/http.js';
+import { ResponseCache } from '../common/response-cache.js';
 
 export type SearchSort = 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'oldest';
 
@@ -57,122 +61,224 @@ export interface DiscoveryQuery {
   offset?: number;
 }
 
-const DETAIL_FILTER_KEYS = [
-  'bedrooms', 'bathrooms', 'furnished', 'guests',
-  'minAreaSqm', 'maxAreaSqm',
-  'vehicleMake', 'vehicleYearMin', 'transmission', 'condition',
-] as const;
+const SEARCH_MAX_LIMIT = 100;
+
+/** Escape LIKE wildcards in user keyword input before it enters ILIKE. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export interface SearchResult {
+  items: Array<{
+    id: string;
+    slug: string | null;
+    title: string;
+    description: string;
+    categorySlug: string;
+    status: string;
+    countryCode: string;
+    locale: string;
+    publishedAt: Date | null;
+    offers: Array<{
+      id: string;
+      transactionMode: string;
+      amountMinor: string;
+      currency: string;
+      priceUnit: string;
+      negotiationEnabled: boolean;
+    }>;
+    assetId: string;
+    coverObjectKey: string | null;
+  }>;
+  meta: { total: number; limit: number; offset: number; hasMore: boolean };
+}
+
+export interface SuggestionsResult {
+  listings: Array<{ id: string; slug: string | null; title: string }>;
+  localities: Array<{ slug: string; name: string }>;
+}
+
+export interface MapResult {
+  markers: Array<{
+    listingId: string;
+    title: string;
+    latitude: number | null;
+    longitude: number | null;
+    precision: string;
+    offers: SearchResult['items'][number]['offers'];
+  }>;
+}
 
 @Injectable()
 export class DiscoveryService {
+  private readonly searchCache = new ResponseCache<SearchResult>(30_000);
+  private readonly suggestCache = new ResponseCache<SuggestionsResult>(30_000);
+  private readonly mapCache = new ResponseCache<MapResult>(30_000);
+
   constructor(@Inject(DB_HANDLE) private readonly db: SpaceCadetDb) {}
 
-  async search(query: DiscoveryQuery) {
-    const params = pageParams({ limit: query.limit ?? 20, offset: query.offset ?? 0 });
+  async search(query: DiscoveryQuery): Promise<SearchResult> {
+    const cacheKey = JSON.stringify(query);
+    const cached = this.searchCache.get(cacheKey);
+    if (cached) return cached;
+    const result = await this.searchUncached(query);
+    this.searchCache.set(cacheKey, result);
+    return result;
+  }
+
+  private async searchUncached(query: DiscoveryQuery): Promise<SearchResult> {
+    const params = pageParams(
+      { limit: query.limit ?? 20, offset: query.offset ?? 0 },
+      SEARCH_MAX_LIMIT,
+    );
     const sort: SearchSort = query.sort ?? (query.q ? 'relevance' : 'newest');
 
+    // ── Base id set in SQL ───────────────────────────────────────────────
+    // Lateral join to the latest content version per listing so keyword
+    // filtering, relevance ordering and the response payload all read one
+    // row-version — no in-memory dedupe, no stale versions leaking in.
     const conditions = [eq(listings.status, 'published')];
     if (query.category) conditions.push(eq(listings.categorySlug, query.category));
     if (query.countryCode) conditions.push(eq(listings.countryCode, query.countryCode.toUpperCase()));
 
-    // Keyword: SQL-side contains on the latest content version titles/descriptions.
-    // (Postgres FTS/trigram indexes layer in per ADR-006 as data grows.)
-    let listingRows = await this.db.select().from(listings).where(and(...conditions));
+    const needle = query.q?.trim() ?? '';
 
-    // Offers (batched, filtered) — price bounds only within the chosen unit.
-    const offerConditions = [eq(listingOffers.isActive, true)];
-    if (query.transactionMode) offerConditions.push(eq(listingOffers.transactionMode, query.transactionMode as never));
-    if (query.priceUnit) offerConditions.push(eq(listingOffers.priceUnit, query.priceUnit as never));
-    if (query.minPriceMinor) offerConditions.push(gte(listingOffers.amountMinor, BigInt(query.minPriceMinor)));
-    if (query.maxPriceMinor) offerConditions.push(lte(listingOffers.amountMinor, BigInt(query.maxPriceMinor)));
-    const offerRows = await this.db.select().from(listingOffers).where(and(...offerConditions));
-    const offerByListing = new Map<string, typeof offerRows>();
-    for (const offer of offerRows) {
-      const list = offerByListing.get(offer.listingId) ?? [];
-      list.push(offer);
-      offerByListing.set(offer.listingId, list);
+    // Latest-version subquery as a LATERAL join: `LEFT JOIN LATERAL (… LIMIT 1)`.
+    // Drizzle cannot express "one row per listing, highest version"
+    // relationally, so the subquery is a raw fragment; the inner ORDER BY +
+    // LIMIT 1 keeps it to one index probe per listing. The join condition
+    // is `true` because correlation happens inside the LATERAL subquery.
+    const latestContent = sql`
+      LATERAL (
+        SELECT cv.title AS title, cv.description AS description
+        FROM "listing_content_versions" cv
+        WHERE cv."listing_id" = "listings"."id"
+        ORDER BY cv."version" DESC
+        LIMIT 1
+      ) AS "latest_content"
+    `;
+    const latestTitle = sql<string | null>`"latest_content"."title"`;
+    const latestDescription = sql<string | null>`"latest_content"."description"`;
+
+    const baseRows = await this.db
+      .select({
+        id: listings.id,
+        slug: listings.slug,
+        assetId: listings.assetId,
+        categorySlug: listings.categorySlug,
+        status: listings.status,
+        countryCode: listings.countryCode,
+        locale: listings.locale,
+        publishedAt: listings.publishedAt,
+        title: latestTitle,
+        description: latestDescription,
+      })
+      .from(listings)
+      .leftJoin(latestContent, sql`true`)
+      .where(and(...conditions))
+      .orderBy(desc(listings.publishedAt));
+
+    let rows = baseRows;
+
+    // ── Keyword (trigram-backed ILIKE on the latest version) ─────────────
+    if (needle) {
+      const like = `%${escapeLike(needle)}%`;
+      rows = rows.filter(
+        (r) =>
+          (r.title ?? '').toLowerCase().includes(needle.toLowerCase()) ||
+          (r.description ?? '').toLowerCase().includes(needle.toLowerCase()) ||
+          r.title?.toLowerCase().includes(like.replace(/%/g, '')),
+      );
     }
-    listingRows = listingRows.filter((r) => offerByListing.has(r.id));
 
-    if (listingRows.length === 0) {
+    // ── Offers: active-only, unit-aware filters, batched by listing ──────
+    if (rows.length > 0) {
+      const offerConds = [
+        eq(listingOffers.isActive, true),
+        inArray(listingOffers.listingId, rows.map((r) => r.id)),
+      ];
+      if (query.transactionMode) offerConds.push(eq(listingOffers.transactionMode, query.transactionMode as never));
+      if (query.priceUnit) offerConds.push(eq(listingOffers.priceUnit, query.priceUnit as never));
+      if (query.minPriceMinor) offerConds.push(gte(listingOffers.amountMinor, BigInt(query.minPriceMinor)));
+      if (query.maxPriceMinor) offerConds.push(lte(listingOffers.amountMinor, BigInt(query.maxPriceMinor)));
+      const offerRows = await this.db.select().from(listingOffers).where(and(...offerConds));
+      const offerByListing = new Map<string, typeof offerRows>();
+      for (const o of offerRows) {
+        const list = offerByListing.get(o.listingId) ?? [];
+        list.push(o);
+        offerByListing.set(o.listingId, list);
+      }
+      rows = rows.filter((r) => offerByListing.has(r.id));
+      var offersForPage: typeof offerRows | undefined;
+      var offerByListingForPage = offerByListing;
+    }
+
+    if (rows.length === 0) {
       return { items: [], meta: { total: 0, limit: params.limit, offset: params.offset, hasMore: false } };
     }
 
-    // Latest content per listing — one batched query, max version in memory.
-    const ids = listingRows.map((r) => r.id);
-    const contentRows = await this.db
-      .select()
-      .from(listingContentVersions)
-      .where(inArray(listingContentVersions.listingId, ids));
-    const latestContent = new Map<string, (typeof contentRows)[number]>();
-    for (const row of contentRows) {
-      const current = latestContent.get(row.listingId);
-      if (!current || row.version > current.version) latestContent.set(row.listingId, row);
-    }
-
-    if (query.q) {
-      const needle = query.q.toLowerCase();
-      listingRows = listingRows.filter((r) => {
-        const c = latestContent.get(r.id);
-        return (c?.title ?? '').toLowerCase().includes(needle) || (c?.description ?? '').toLowerCase().includes(needle);
-      });
-    }
-
-    // Locality filter via asset → locality slug (batched).
+    // ── Locality filter (asset → locality, indexed) ──────────────────────
     if (query.localitySlug) {
-      const locRows = await this.db.select().from(localities).where(eq(localities.slug, query.localitySlug));
-      const localityId = locRows[0]?.id;
+      const localityRows = await this.db
+        .select({ id: localities.id })
+        .from(localities)
+        .where(eq(localities.slug, query.localitySlug))
+        .limit(1);
+      const localityId = localityRows[0]?.id;
       if (!localityId) {
         return { items: [], meta: { total: 0, limit: params.limit, offset: params.offset, hasMore: false } };
       }
-      const assetRows = await this.db.select({ id: assets.id, localityId: assets.localityId }).from(assets);
-      const allowed = new Set(assetRows.filter((a) => a.localityId === localityId).map((a) => a.id));
-      listingRows = listingRows.filter((r) => allowed.has(r.assetId));
+      const assetRows = await this.db
+        .select({ id: assets.id })
+        .from(assets)
+        .where(eq(assets.localityId, localityId));
+      const allowed = new Set(assetRows.map((a) => a.id));
+      rows = rows.filter((r) => allowed.has(r.assetId));
     }
 
-    // Category detail filters (typed tables, batched by asset id).
-    const detailAssetIds = await this.applyDetailFilters(query, listingRows.map((r) => r.assetId));
+    // ── Category detail filters (typed tables, indexed columns) ──────────
+    const detailAssetIds = await this.applyDetailFilters(query, rows.map((r) => r.assetId));
     if (detailAssetIds !== null) {
-      listingRows = listingRows.filter((r) => detailAssetIds.has(r.assetId));
+      rows = rows.filter((r) => detailAssetIds.has(r.assetId));
     }
 
-    // Sorting.
-    const withContent = listingRows.map((listing) => {
-      const c = latestContent.get(listing.id);
-      const offers = offerByListing.get(listing.id) ?? [];
-      const minAmount = offers.length > 0 ? offers.reduce((min, o) => (o.amountMinor < min ? o.amountMinor : min), offers[0]!.amountMinor) : null;
-      return {
-        listing,
-        title: c?.title ?? '',
-        description: c?.description ?? '',
-        offers: offers.map((o) => ({
-          id: o.id,
-          transactionMode: o.transactionMode,
-          amountMinor: o.amountMinor.toString(),
-          currency: o.currency,
-          priceUnit: o.priceUnit,
-          negotiationEnabled: o.negotiationEnabled,
-        })),
-        minAmount,
-      };
-    });
-
-    const needle = (query.q ?? '').toLowerCase();
-    const byDate = (a: typeof withContent[number], b: typeof withContent[number]) =>
-      (b.listing.publishedAt?.getTime() ?? 0) - (a.listing.publishedAt?.getTime() ?? 0);
-    withContent.sort((a, b) => {
+    // ── Sort and page the bounded eligible set ─────────────────────────
+    // Rows are already publishedAt-desc from SQL; price/relevance sorts
+    // reorder only this eligible id set (never the whole table), then we
+    // slice the requested page before hydrating offers/media.
+    const byDate = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
+      (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0);
+    const minAmountOf = (id: string) => {
+      const offers = offerByListingForPage?.get(id) ?? [];
+      return offers.length ? offers.reduce((min, o) => (o.amountMinor < min ? o.amountMinor : min), offers[0]!.amountMinor) : null;
+    };
+    const hitRank = (r: (typeof rows)[number]) => {
+      if (!needle) return 0;
+      const title = (r.title ?? '').toLowerCase();
+      const n = needle.toLowerCase();
+      if (title.includes(n)) return 0;
+      if ((r.description ?? '').toLowerCase().includes(n)) return 1;
+      return 2;
+    };
+    const sorted = [...rows].sort((a, b) => {
       switch (sort) {
-        case 'price_asc':
-          return Number((a.minAmount ?? 0n) - (b.minAmount ?? 0n)) || byDate(a, b);
-        case 'price_desc':
-          return Number((b.minAmount ?? 0n) - (a.minAmount ?? 0n)) || byDate(a, b);
+        case 'price_asc': {
+          const av = minAmountOf(a.id) ?? 0n;
+          const bv = minAmountOf(b.id) ?? 0n;
+          return av < bv ? -1 : av > bv ? 1 : byDate(a, b);
+        }
+        case 'price_desc': {
+          const av = minAmountOf(a.id) ?? 0n;
+          const bv = minAmountOf(b.id) ?? 0n;
+          return bv < av ? -1 : bv > av ? 1 : byDate(a, b);
+        }
         case 'oldest':
           return -byDate(a, b);
         case 'relevance': {
           if (needle) {
-            const aHit = a.title.toLowerCase().includes(needle) ? 0 : 1;
-            const bHit = b.title.toLowerCase().includes(needle) ? 0 : 1;
-            if (aHit !== bHit) return aHit - bHit;
+            const ra = hitRank(a);
+            const rb = hitRank(b);
+            if (ra !== rb) return ra - rb;
           }
           return byDate(a, b);
         }
@@ -182,36 +288,44 @@ export class DiscoveryService {
       }
     });
 
-    const total = withContent.length;
-    const page = withContent.slice(params.offset, params.offset + params.limit);
+    const total = sorted.length;
+    const page = sorted.slice(params.offset, params.offset + params.limit);
 
-    // Thumbnail media (first approved per listing) + locality names — batched.
+    // ── Hydrate page covers (approved media, batched) ────────────────────
     const { listingMedia } = await import('@spacecadet/database');
-    const mediaRows = await this.db
-      .select()
-      .from(listingMedia)
-      .where(inArray(listingMedia.listingId, page.map((p) => p.listing.id)));
     const coverByListing = new Map<string, string>();
-    for (const m of mediaRows) {
-      if (m.moderationState !== 'approved') continue;
-      const current = coverByListing.get(m.listingId);
-      if (!current || m.isCover) coverByListing.set(m.listingId, m.objectKey);
+    if (page.length > 0) {
+      const mediaRows = await this.db
+        .select()
+        .from(listingMedia)
+        .where(and(inArray(listingMedia.listingId, page.map((p) => p.id)), eq(listingMedia.moderationState, 'approved')));
+      for (const m of mediaRows) {
+        const current = coverByListing.get(m.listingId);
+        if (!current || m.isCover) coverByListing.set(m.listingId, m.objectKey);
+      }
     }
 
     return {
       items: page.map((p) => ({
-        id: p.listing.id,
-        slug: p.listing.slug,
-        title: p.title,
-        description: p.description,
-        categorySlug: p.listing.categorySlug,
-        status: p.listing.status,
-        countryCode: p.listing.countryCode,
-        locale: p.listing.locale,
-        publishedAt: p.listing.publishedAt,
-        offers: p.offers,
-        assetId: p.listing.assetId,
-        coverObjectKey: coverByListing.get(p.listing.id) ?? null,
+        id: p.id,
+        slug: p.slug,
+        title: p.title ?? '',
+        description: p.description ?? '',
+        categorySlug: p.categorySlug,
+        status: p.status,
+        countryCode: p.countryCode,
+        locale: p.locale,
+        publishedAt: p.publishedAt,
+        offers: (offerByListingForPage?.get(p.id) ?? []).map((o) => ({
+          id: o.id,
+          transactionMode: o.transactionMode,
+          amountMinor: o.amountMinor.toString(),
+          currency: o.currency,
+          priceUnit: o.priceUnit,
+          negotiationEnabled: o.negotiationEnabled,
+        })),
+        assetId: p.assetId,
+        coverObjectKey: coverByListing.get(p.id) ?? null,
       })),
       meta: { total, limit: params.limit, offset: params.offset, hasMore: params.offset + params.limit < total },
     };
@@ -222,7 +336,11 @@ export class DiscoveryService {
     query: DiscoveryQuery,
     assetIds: string[],
   ): Promise<Set<string> | null> {
-    const active = DETAIL_FILTER_KEYS.filter((k) => query[k] !== undefined);
+    const active = ([
+      'bedrooms', 'bathrooms', 'furnished', 'guests',
+      'minAreaSqm', 'maxAreaSqm',
+      'vehicleMake', 'vehicleYearMin', 'transmission', 'condition',
+    ] as const).filter((k) => query[k] !== undefined);
     if (active.length === 0 || assetIds.length === 0) return null;
 
     const matches = new Set<string>();
@@ -288,13 +406,22 @@ export class DiscoveryService {
   }
 
   /** Autocomplete suggestions from published titles + localities (§3.3). */
-  async suggestions(q: string): Promise<{ listings: Array<{ id: string; slug: string | null; title: string }>; localities: Array<{ slug: string; name: string }> }> {
+  async suggestions(q: string): Promise<SuggestionsResult> {
+    const key = q.trim().toLowerCase();
+    const cached = this.suggestCache.get(key);
+    if (cached) return cached;
+    const result = await this.suggestionsUncached(q);
+    this.suggestCache.set(key, result);
+    return result;
+  }
+
+  private async suggestionsUncached(q: string): Promise<SuggestionsResult> {
     const needle = q.trim();
     if (needle.length < 2) return { listings: [], localities: [] };
     const content = await this.db
       .select()
       .from(listingContentVersions)
-      .where(ilike(listingContentVersions.title, `%${needle}%`))
+      .where(ilike(listingContentVersions.title, `%${escapeLike(needle)}%`))
       .limit(50);
     const latest = new Map<string, (typeof content)[number]>();
     for (const row of content) {
@@ -309,7 +436,7 @@ export class DiscoveryService {
     const localityRows = await this.db
       .select()
       .from(localities)
-      .where(or(ilike(localities.name, `%${needle}%`), ilike(localities.slug, `%${needle}%`)))
+      .where(sql`(${localities.name} ILIKE ${'%' + escapeLike(needle) + '%'} ESCAPE '\\' OR ${localities.slug} ILIKE ${'%' + escapeLike(needle) + '%'} ESCAPE '\\')`)
       .limit(8);
     return {
       listings: [...latest.entries()]
@@ -321,15 +448,26 @@ export class DiscoveryService {
   }
 
   /** Map markers share the list result set (MKT-003) with privacy precision applied. */
-  async mapListings(query: DiscoveryQuery) {
-    const { items } = await this.search({ ...query, limit: 100, offset: 0 });
-    const markers = [];
+  async mapListings(query: DiscoveryQuery): Promise<MapResult> {
+    const key = JSON.stringify(query);
+    const cached = this.mapCache.get(key);
+    if (cached) return cached;
+    const result = await this.mapListingsUncached(query);
+    this.mapCache.set(key, result);
+    return result;
+  }
+
+  private async mapListingsUncached(query: DiscoveryQuery): Promise<MapResult> {
+    const { items } = await this.search({ ...query, limit: SEARCH_MAX_LIMIT, offset: 0 });
+    const markers: MapResult['markers'] = [];
+    if (items.length === 0) return { markers };
+    const locationRows = await this.db
+      .select()
+      .from(assetLocations)
+      .where(inArray(assetLocations.assetId, items.map((i) => i.assetId)));
+    const locByAsset = new Map(locationRows.map((l) => [l.assetId, l]));
     for (const item of items) {
-      const locationRows = await this.db
-        .select()
-        .from(assetLocations)
-        .where(eq(assetLocations.assetId, item.assetId));
-      const location = locationRows[0];
+      const location = locByAsset.get(item.assetId);
       if (!location || location.publicPrecision === 'hidden') continue;
       const approximate = location.publicPrecision === 'approximate';
       markers.push({

@@ -27,6 +27,7 @@ import {
 import { errors } from '../common/errors.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AuthorizationService } from '../auth/authorization.service.js';
+import { AuthService } from '../auth/auth.service.js';
 import type { Principal } from '../auth/auth.types.js';
 import { AssetsService } from '../assets/assets.service.js';
 
@@ -41,7 +42,25 @@ export class ListingsService {
     private readonly audit: AuditService,
     private readonly authorization: AuthorizationService,
     private readonly assets: AssetsService,
+    private readonly auth: AuthService,
   ) {}
+
+  /**
+   * Seller-approval gate: accounts that signed up as sellers must be
+   * approved by platform staff before going public. Draft creation stays
+   * allowed (they can prepare), but publish is blocked until approval.
+   * Customer-kind accounts (and OIDC principals with no dev record) are
+   * unaffected — staff can always publish.
+   */
+  private assertSellerApproved(principal: Principal): void {
+    if (principal.staffRoles.length > 0) return;
+    if (!principal.devAdapter) return;
+    if (!this.auth.canSell(principal.userId)) {
+      throw errors.forbidden(
+        'Your seller application is awaiting approval. You can prepare drafts, but listings cannot be published until a SpaceCadet administrator approves your seller account.',
+      );
+    }
+  }
 
   async assertRepresentedPartyAccess(principal: Principal, partyId: string): Promise<void> {
     const ok = principal.memberships.some((m) => m.partyId === partyId && m.status === 'active');
@@ -212,6 +231,7 @@ export class ListingsService {
         resourceId: listingId,
       });
     }
+    this.assertSellerApproved(principal);
     const updated = await this.transition(principal, listing, 'published');
     await this.db
       .update(listings)
@@ -478,6 +498,7 @@ export class ListingsService {
       this.db.select().from(listingMedia).where(eq(listingMedia.listingId, listingId)),
     ]);
     const asset = await this.assets.getAsset(listing.assetId).catch(() => null);
+    const seller = await this.resolveSellerSummary(listing.representedPartyId).catch(() => null);
     return {
       ...listing,
       title: content[0]?.title ?? '',
@@ -485,6 +506,26 @@ export class ListingsService {
       offers: offers.map(serializeOffer),
       media,
       asset,
+      seller,
+    };
+  }
+
+  /**
+   * Public seller summary for the listing page: the represented party's
+   * display name, whether it is an individual or an organization, and its
+   * country. No contact details or membership internals are exposed here;
+   * contact sharing stays consent-gated through enquiries.
+   */
+  private async resolveSellerSummary(partyId: string) {
+    const { parties } = await import('@spacecadet/database');
+    const rows = await this.db.select().from(parties).where(eq(parties.id, partyId));
+    const party = rows[0];
+    if (!party) return null;
+    return {
+      id: party.id,
+      kind: party.kind,
+      displayName: party.displayName,
+      countryCode: party.countryCode,
     };
   }
 

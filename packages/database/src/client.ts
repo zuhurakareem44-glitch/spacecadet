@@ -32,7 +32,22 @@ export interface DbHandle {
 export async function createDb(databaseUrl?: string): Promise<DbHandle> {
   const url = databaseUrl ?? process.env['DATABASE_URL'];
   if (url) {
-    const pool = new Pool({ connectionString: url, max: 10 });
+    // Sized for a pooled Neon/Postgres backend serving ~10k concurrent
+    // users: short idle timeouts recycle connections, statement timeout
+    // fails slow queries fast instead of queueing clients behind them.
+    const poolMax = Number(process.env['DB_POOL_MAX'] ?? 20);
+    const pool = new Pool({
+      connectionString: url,
+      max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 20,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      ...(process.env['DB_SSL'] === 'true' ? { ssl: { rejectUnauthorized: true } } : {}),
+    });
+    pool.on('error', () => {
+      // Idle-client errors are surfaced by pg at query time; log once here
+      // so a dead backend is visible in logs without crashing the process.
+      process.stderr.write('pg pool error (idle client)\n');
+    });
     return { db: drizzle(pool, { schema }), kind: 'postgres', close: () => pool.end() };
   }
   if (process.env['NODE_ENV'] === 'production') {

@@ -26,10 +26,11 @@ export interface PageParams {
   readonly offset: number;
 }
 
-export function pageParams(query: Record<string, unknown>): PageParams {
+export function pageParams(query: Record<string, unknown>, maxLimit = 100): PageParams {
   const rawLimit = Number(query['limit'] ?? 20);
   const rawOffset = Number(query['offset'] ?? 0);
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 20;
+  const cap = Number.isFinite(maxLimit) ? Math.max(1, Math.trunc(maxLimit)) : 100;
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), cap) : 20;
   const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
   return { limit, offset };
 }

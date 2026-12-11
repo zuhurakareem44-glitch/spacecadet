@@ -111,25 +111,107 @@ export class AssetsService {
   }
 
   private async insertDetails(assetId: string, type: AssetType, details: Record<string, unknown>): Promise<void> {
+    // Only known columns are written; unknown keys are dropped silently so a
+    // stray client field can never reach the typed detail tables.
+    const pick = <T extends object>(obj: Record<string, unknown>, keys: string[]): T => {
+      const out: Record<string, unknown> = {};
+      for (const k of keys) if (obj[k] !== undefined) out[k] = obj[k];
+      return out as T;
+    };
+    type PropertyInsert = typeof propertyDetails.$inferInsert;
+    type AccommodationInsert = typeof accommodationDetails.$inferInsert;
+    type LandInsert = typeof landDetails.$inferInsert;
+    type VehicleInsert = typeof vehicleDetails.$inferInsert;
+    type EquipmentInsert = typeof equipmentDetails.$inferInsert;
+
+    // The parking tri-state ('yes' | 'no' | 'not_sure') arrives as a string
+    // from clients; the column is boolean, so anything but an explicit
+    // boolean true or 'yes' means unknown.
+    const parking = (v: unknown): boolean | undefined =>
+      v === true || v === 'yes' ? true : v === false || v === 'no' ? false : undefined;
+
     switch (type) {
-      case 'property':
-        await this.db.insert(propertyDetails).values({ assetId, ...(details as object) });
+      case 'property': {
+        const values = pick<PropertyInsert>(details, [
+          'propertyKind', 'floorAreaSqm', 'plotAreaSqm', 'bedrooms', 'bathrooms',
+          'toilets', 'kitchens', 'floors', 'yearBuilt', 'builtInWardrobes', 'waterHeater',
+          'balconyOrTerrace', 'sharedPool', 'fittedKitchen', 'servantQuarter', 'petsAllowed',
+          'availableFrom',
+          'condition', 'furnished', 'hasParking', 'parkingSpaces', 'amenities',
+          'utilities', 'securityFeatures', 'additionalChargesNotes', 'availabilityNotes', 'termsNotes',
+        ]);
+        values.hasParking = parking(details['hasParking']);
+        values.builtInWardrobes = parking(details['builtInWardrobes']);
+        values.waterHeater = parking(details['waterHeater']);
+        values.balconyOrTerrace = parking(details['balconyOrTerrace']);
+        values.sharedPool = parking(details['sharedPool']);
+        values.fittedKitchen = parking(details['fittedKitchen']);
+        values.servantQuarter = parking(details['servantQuarter']);
+        values.petsAllowed = parking(details['petsAllowed']);
+        await this.db.insert(propertyDetails).values({ ...values, assetId });
         break;
-      case 'accommodation_unit':
-        await this.db.insert(accommodationDetails).values({ assetId, ...(details as object) });
+      }
+      case 'accommodation_unit': {
+        const values = pick<AccommodationInsert>(details, [
+          'unitKind', 'guestCapacity', 'bedrooms', 'beds', 'bathrooms', 'toilets',
+          'ensuiteBathrooms', 'kitchenAccess', 'petsAllowed', 'amenities',
+          'houseRules', 'checkInPolicy', 'checkOutPolicy', 'minStayNights', 'maxStayNights',
+          'floorAreaSqm', 'furnished', 'hasParking', 'parkingSpaces', 'utilities',
+          'securityFeatures', 'condition', 'availabilityNotes', 'additionalChargesNotes',
+        ]);
+        values.hasParking = parking(details['hasParking']);
+        values.petsAllowed = parking(details['petsAllowed']);
+        await this.db.insert(accommodationDetails).values({ ...values, assetId });
         break;
-      case 'land_parcel':
-        await this.db.insert(landDetails).values({ assetId, ...(details as object) });
+      }
+      case 'land_parcel': {
+        const normalized = this.normalizeLandArea(details);
+        const values = pick<LandInsert>(normalized, [
+          'landUseClaim', 'areaValue', 'areaUnit', 'areaSqmNormalized', 'hasRoadAccess',
+          'hasElectricity', 'hasWater', 'fenced', 'titled',
+          'utilitiesNotes', 'terrainNotes', 'landType', 'plotReference', 'intendedUse',
+          'zoningNotes', 'boundaryNotes', 'coordinatesNote', 'documentationNotes', 'saleOrLeaseTerms',
+        ]);
+        values.fenced = parking(normalized['fenced']);
+        await this.db.insert(landDetails).values({ ...values, assetId });
         break;
-      case 'vehicle':
-        await this.db.insert(vehicleDetails).values({ assetId, ...(details as object) });
+      }
+      case 'vehicle': {
+        const values = pick<VehicleInsert>(details, [
+          'make', 'model', 'trim', 'year', 'bodyType', 'mileageKm', 'transmission',
+          'fuelEnergy', 'passengerCapacity', 'condition', 'registrationStatus',
+          'vehicleCategory', 'engineCapacityCc', 'insuranceStatus', 'rentalAvailability',
+          'driverOptions', 'rentalConditionsNotes',
+          'drivetrain', 'colour', 'seatingCapacity', 'features', 'serviceHistoryNotes',
+        ]);
+        await this.db.insert(vehicleDetails).values({ ...values, assetId });
         break;
-      case 'equipment':
-        await this.db.insert(equipmentDetails).values({ assetId, ...(details as object) });
+      }
+      case 'equipment': {
+        const values = pick<EquipmentInsert>(details, [
+          'equipmentKind', 'make', 'model', 'capacityNotes', 'condition', 'requiresOperator',
+          'deliveryOptions', 'safetyRequirements', 'year', 'technicalSpecs',
+          'powerRequirements', 'rentalOrSaleTerms', 'availabilityNotes', 'deliveryNotes',
+          'modelYear', 'serialNumberMasked', 'fuelType', 'transportNotes',
+        ]);
+        await this.db.insert(equipmentDetails).values({ ...values, assetId });
         break;
+      }
       default:
         break;
     }
+  }
+
+  /** Server-side area normalization so search ranges compare like with like. */
+  private normalizeLandArea(details: Record<string, unknown>): Record<string, unknown> {
+    const out = { ...details };
+    const area = Number(out['areaValue']);
+    if (Number.isFinite(area) && area > 0 && out['areaSqmNormalized'] === undefined) {
+      const unit = typeof out['areaUnit'] === 'string' ? out['areaUnit'] : 'sqm';
+      const factor = unit === 'hectare' ? 10000 : unit === 'acre' ? 4046.86 : 1;
+      out['areaSqmNormalized'] = Math.round(area * factor * 100) / 100;
+    }
+    return out;
   }
 
   private async loadDetails(assetId: string, type: AssetType): Promise<Record<string, unknown> | null> {

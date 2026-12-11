@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Inject } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { parseBody } from '../common/validation.js';
 import { CurrentPrincipal } from '../auth/principal.decorator.js';
@@ -36,6 +36,12 @@ export class PartiesController {
   @Get()
   list(@CurrentPrincipal() principal: Principal) {
     return this.parties.listMyOrganizations(principal);
+  }
+
+  @Get('me/personal')
+  @ApiOperation({ summary: 'My individual party (list as yourself)' })
+  personal(@CurrentPrincipal() principal: Principal) {
+    return this.parties.myPersonalParty(principal);
   }
 
   @Post(':id/members')
