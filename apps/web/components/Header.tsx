@@ -272,7 +272,7 @@ function HeaderInner({
                   id="account-menu"
                   role="menu"
                   aria-label={sw ? 'Akaunti yako' : 'Your account'}
-                  className="sc-card sc-menu-in absolute right-0 top-full z-50 mt-2 w-56 max-w-[calc(100vw-1.5rem)] p-2 shadow-sc-overlay"
+                  className="sc-card sc-menu-in absolute right-0 top-full z-[60] mt-2 w-56 max-w-[calc(100vw-1.5rem)] p-2 shadow-sc-overlay"
                 >
                   <p className="px-3 py-2 text-xs leading-snug text-sc-neutral-500">
                     {effectiveUser.displayName}
@@ -391,7 +391,7 @@ function HeaderInner({
 
       {/* ── Mobile drawer ───────────────────────────────────────────── */}
       {drawerOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={sw ? 'Menyu' : 'Menu'}>
+        <div className="fixed inset-0 z-[70] lg:hidden" role="dialog" aria-modal="true" aria-label={sw ? 'Menyu' : 'Menu'}>
           <div
             className="sc-fade-in absolute inset-0 bg-sc-neutral-900/40"
             onClick={() => setDrawerOpen(false)}

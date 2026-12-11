@@ -1,8 +1,10 @@
 'use client';
 
-/** Minimal toast system (Directive §15): success/error feedback without
- *  blocking dialogs. Render <Toaster/> once in a client page; call toast(). */
+/** Minimal toast system (designprofile §15): success/error feedback
+ *  without blocking dialogs. Render <Toaster/> once in a client page;
+ *  call toast(). */
 import { useEffect, useState } from 'react';
+import { IconAlert, IconCheck } from './icons';
 
 export interface ToastItem {
   id: number;
@@ -36,7 +38,7 @@ export function Toaster() {
 
   return (
     <div
-      className="pointer-events-none fixed bottom-4 left-1/2 z-50 flex w-full max-w-md -translate-x-1/2 flex-col gap-2 px-4"
+      className="pointer-events-none fixed bottom-20 left-1/2 z-[80] flex w-full max-w-md -translate-x-1/2 flex-col gap-2 px-4 md:bottom-6"
       aria-live="polite"
       aria-label="Notifications"
     >
@@ -44,15 +46,20 @@ export function Toaster() {
         <div
           key={t.id}
           role={t.kind === 'error' ? 'alert' : 'status'}
-          className={`sc-toast pointer-events-auto rounded-xl px-4 py-3 text-sm font-medium shadow-lg ${
+          className={`sc-toast pointer-events-auto flex items-start gap-2.5 rounded-sc-lg px-4 py-3 text-sm font-medium leading-relaxed shadow-sc-overlay ${
             t.kind === 'success'
-              ? 'bg-emerald-700 text-white'
+              ? 'bg-sc-success text-white'
               : t.kind === 'error'
-                ? 'bg-red-700 text-white'
-                : 'bg-[#0b2a4a] text-white'
+                ? 'bg-sc-danger text-white'
+                : 'bg-sc-neutral-900 text-white'
           }`}
         >
-          {t.message}
+          {t.kind === 'success' ? (
+            <IconCheck size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+          ) : t.kind === 'error' ? (
+            <IconAlert size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+          ) : null}
+          <span>{t.message}</span>
         </div>
       ))}
     </div>

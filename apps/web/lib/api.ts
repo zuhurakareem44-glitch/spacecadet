@@ -313,6 +313,101 @@ export const api = {
       body: JSON.stringify({ reasonCode }),
     });
   },
+  // ── Account & settings (Batch 2/3) ───────────────────────────────────
+  mySettings(token: string): Promise<{
+    accountType: string;
+    categories: string[];
+    settings: {
+      displayName: string;
+      preferredLocale: 'en' | 'sw';
+      countryCode: string | null;
+      phoneE164: string | null;
+      notifications: {
+        emailEnquiries: boolean;
+        emailBookingUpdates: boolean;
+        emailDealUpdates: boolean;
+        emailMarketing: boolean;
+        smsAlerts: boolean;
+        pushEnabled: boolean;
+      };
+      privacy: { showVerifiedBadges: boolean; shareSavedSignals: boolean; publicOrgDirectory: boolean };
+      listings: {
+        defaultLocationPrecision: 'exact' | 'approximate' | 'hidden';
+        defaultTransactionMode: string;
+        autoPublishAfterReview: boolean;
+      };
+    };
+  }> {
+    return request('/me/settings', { token });
+  },
+  updateSettings(
+    token: string,
+    patch: {
+      displayName?: string;
+      preferredLocale?: 'en' | 'sw';
+      countryCode?: string;
+      phone?: string;
+      notifications?: Record<string, boolean>;
+      privacy?: Record<string, boolean>;
+      listings?: Record<string, unknown>;
+    },
+  ) {
+    return request('/me/settings', { method: 'PATCH', token, body: JSON.stringify(patch) });
+  },
+  changePassword(token: string, currentPassword: string, newPassword: string) {
+    return request<{ ok: true }>('/me/password', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+  mySessions(token: string): Promise<Array<{ tokenId: string; issuedAt: string; expiresAt: string; current: boolean }>> {
+    return request('/me/sessions', { token });
+  },
+  revokeSession(token: string, tokenId: string) {
+    return request<{ ok: true }>(`/me/sessions/${encodeURIComponent(tokenId)}`, { method: 'DELETE', token });
+  },
+  revokeAllSessions(token: string) {
+    return request<{ ok: true }>('/me/sessions/revoke-all', { method: 'POST', token, body: JSON.stringify({}) });
+  },
+  logout(token: string) {
+    return request<{ ok: true }>('/auth/logout', { method: 'POST', token, body: JSON.stringify({}) });
+  },
+  organizationSettings(token: string, organizationId: string) {
+    return request<{
+      organizationId: string;
+      enquiryAutoAssign: boolean;
+      requirePublishApproval: boolean;
+      businessProfile: Record<string, unknown>;
+    }>(`/me/organizations/${organizationId}/settings`, { token });
+  },
+  updateOrganizationSettings(
+    token: string,
+    organizationId: string,
+    patch: { enquiryAutoAssign?: boolean; requirePublishApproval?: boolean; businessProfile?: Record<string, unknown> },
+  ) {
+    return request(`/me/organizations/${organizationId}/settings`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(patch),
+    });
+  },
+  platformSettings(token: string): Promise<{ maintenanceMode: boolean; featuredCategories: string[]; announcement: string | null }> {
+    return request('/me/platform-settings', { token });
+  },
+  updatePlatformSettings(
+    token: string,
+    patch: { maintenanceMode?: boolean; featuredCategories?: string[]; announcement?: string | null },
+  ) {
+    return request('/me/platform-settings', { method: 'PATCH', token, body: JSON.stringify(patch) });
+  },
+  deleteAccount(token: string, password: string, confirmEmail: string) {
+    return request<{ ok: true; deletedAt: string }>('/me', {
+      method: 'DELETE',
+      token,
+      body: JSON.stringify({ password, confirmEmail }),
+    });
+  },
 };
 
 /** Format minor units for display (never floats — delegates to domain rules). */
