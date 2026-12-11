@@ -13,22 +13,17 @@ import { getToken } from '../../lib/session';
 
 export default function MessagesPage() {
   const router = useRouter();
-  const [token, setToken] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  // Lazy init reads the session store once on mount (client-only page);
+  // the effect only redirects — no setState-in-effect cascade.
+  const [token] = useState<string | null>(() => getToken());
   const locale = getLocaleClient();
   const sw = locale === 'sw';
 
   useEffect(() => {
-    const tok = getToken();
-    if (!tok) {
-      router.replace('/login');
-      return;
-    }
-    setToken(tok);
-    setReady(true);
-  }, [router]);
+    if (!token) router.replace('/login');
+  }, [router, token]);
 
-  if (!ready || !token) {
+  if (!token) {
     return (
       <div className="mx-auto max-w-3xl py-10" aria-busy="true">
         <div className="sc-skeleton h-9 w-48" />

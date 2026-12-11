@@ -107,7 +107,13 @@ export function canAccessCategory(
   opts: { staffPermissions?: readonly Permission[] } = {},
 ): boolean {
   if (category === 'platform') {
-    return (opts.staffPermissions ?? []).includes(PLATFORM_SETTINGS_PERMISSION);
+    // BOTH conditions: staff account type AND the platform.admin permission.
+    // Permission alone must not open platform settings to other account
+    // types (e.g. an organization_owner holding a stray grant).
+    return (
+      accountTypeAtLeast(actual, SETTINGS_CATEGORY_MIN_TYPE.platform) &&
+      (opts.staffPermissions ?? []).includes(PLATFORM_SETTINGS_PERMISSION)
+    );
   }
   return accountTypeAtLeast(actual, SETTINGS_CATEGORY_MIN_TYPE[category]);
 }

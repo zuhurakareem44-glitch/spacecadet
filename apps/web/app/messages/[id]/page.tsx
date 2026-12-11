@@ -15,18 +15,15 @@ import { getToken } from '../../../lib/session';
 export default function MessageThreadPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const [token, setToken] = useState<string | null>(null);
+  // Lazy init reads the session store once on mount (client-only page);
+  // the effect only redirects.
+  const [token] = useState<string | null>(() => getToken());
   const locale = getLocaleClient();
   const sw = locale === 'sw';
 
   useEffect(() => {
-    const tok = getToken();
-    if (!tok) {
-      router.replace('/login');
-      return;
-    }
-    setToken(tok);
-  }, [router]);
+    if (!token) router.replace('/login');
+  }, [router, token]);
 
   if (!token) {
     return (

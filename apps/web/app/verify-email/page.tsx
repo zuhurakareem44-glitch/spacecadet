@@ -14,17 +14,16 @@ import { IconAlert, IconCheck, IconChevronLeft, LogoMark } from '../../component
 function VerifyInner() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') ?? '';
-  const [state, setState] = useState<'checking' | 'done' | 'failed'>('checking');
+  // No token in the URL means the link is already invalid — derive the
+  // initial state instead of setting it in an effect.
+  const [state, setState] = useState<'checking' | 'done' | 'failed'>(() => (token ? 'checking' : 'failed'));
   const [email, setEmail] = useState('');
   const [resendEmail, setResendEmail] = useState('');
   const [resent, setResent] = useState(false);
   const [resendToken, setResendToken] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!token) {
-      setState('failed');
-      return;
-    }
+    if (!token) return; // initial state already 'failed' (see above)
     let cancelled = false;
     (async () => {
       try {

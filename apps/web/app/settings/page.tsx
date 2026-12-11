@@ -18,7 +18,7 @@
  * Every control persists immediately (settings PATCH merges partials);
  * failures surface via toast + inline error and never fake success.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, type OrgParty } from '../../lib/api';
@@ -122,7 +122,13 @@ export default function SettingsPage() {
   const user = getSessionUser();
   const sw = false; // page copy is EN-first; locale toggle lives in the header
 
-  const [hydrated, setHydrated] = useState(false);
+  // Hydration flag: false on the server snapshot, true after mount —
+  // the canonical useSyncExternalStore pattern (no setState in effect).
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   const [data, setData] = useState<SettingsData | null>(null);
   const [parties, setParties] = useState<OrgParty[]>([]);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
@@ -155,7 +161,6 @@ export default function SettingsPage() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    setHydrated(true);
     if (!token) {
       router.replace('/login');
       return;

@@ -114,7 +114,7 @@ export function MessagingInbox({ token, locale }: { token: string; locale: Local
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ConversationSearchResult[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const [searchedFor, setSearchedFor] = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchSeq = useRef(0);
 
@@ -151,16 +151,17 @@ export function MessagingInbox({ token, locale }: { token: string; locale: Local
     return () => clearInterval(timer);
   }, [token]);
 
-  // Debounced message-content search.
+  // Debounced message-content search. "Searching" is DERIVED (query ≥2 chars
+  // and the settled results are not for the current query) rather than a
+  // state flag set synchronously in the effect. Clearing results when the
+  // query shrinks below 2 chars happens in the input's onChange handler.
+  const searchingMode = query.trim().length >= 2;
+  const searching = searchingMode && searchedFor !== query.trim();
+
   useEffect(() => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     const q = query.trim();
-    if (q.length < 2) {
-      setSearchResults(null);
-      setSearching(false);
-      return;
-    }
-    setSearching(true);
+    if (q.length < 2) return;
     const seq = ++searchSeq.current;
     searchTimer.current = setTimeout(() => {
       void (async () => {
@@ -171,7 +172,7 @@ export function MessagingInbox({ token, locale }: { token: string; locale: Local
         } catch {
           if (searchSeq.current === seq) setSearchResults([]);
         } finally {
-          if (searchSeq.current === seq) setSearching(false);
+          if (searchSeq.current === seq) setSearchedFor(q);
         }
       })();
     }, 300);
@@ -179,8 +180,6 @@ export function MessagingInbox({ token, locale }: { token: string; locale: Local
       if (searchTimer.current) clearTimeout(searchTimer.current);
     };
   }, [query, token]);
-
-  const searchingMode = query.trim().length >= 2;
 
   return (
     <div className="space-y-4">
@@ -194,7 +193,14 @@ export function MessagingInbox({ token, locale }: { token: string; locale: Local
             id="msg-search"
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setQuery(next);
+              if (next.trim().length < 2) {
+                setSearchResults(null);
+                setSearchedFor('');
+              }
+            }}
             placeholder={t.searchPlaceholder}
             className="sc-input !pl-10"
             autoComplete="off"

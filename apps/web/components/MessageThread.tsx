@@ -189,7 +189,11 @@ export function MessageThread({
   const actionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const lastTypingPing = useRef(0);
   const messagesRef = useRef<OptimisticMessage[]>([]);
-  messagesRef.current = messages;
+  // Keep the poll's view of messages current via effect — refs must not be
+  // written during render.
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const seenIds = useRef<Set<string>>(new Set());
 
   const nearBottom = useCallback(() => {

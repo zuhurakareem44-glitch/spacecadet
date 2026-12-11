@@ -42,10 +42,7 @@ export function BottomNav({ locale }: { locale: 'en' | 'sw' }) {
   // Live unread badge: refresh on mount, every 30s while visible, and on
   // every navigation (leaving a thread marks messages read server-side).
   useEffect(() => {
-    if (!signedIn) {
-      setUnread(0);
-      return;
-    }
+    if (!signedIn) return; // nav renders null signed-out; badge derives below
     let cancelled = false;
     const refresh = async () => {
       const token = getToken();
@@ -95,7 +92,7 @@ export function BottomNav({ locale }: { locale: 'en' | 'sw' }) {
       label: sw ? 'Ujumbe' : 'Messages',
       icon: <IconInbox size={22} />,
       active: onMessages,
-      badge: unread,
+      badge: signedIn ? unread : 0,
     },
     {
       href: '/space',
