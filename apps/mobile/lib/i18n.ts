@@ -41,6 +41,8 @@ export const STRINGS = {
     savedListings: 'Saved listings',
     noSaved: 'Nothing saved yet — tap Save on any listing.',
     sortLabel: 'Sort',
+    explore: 'Explore',
+    activity: 'Activity',
   },
   sw: {
     tagline: 'Tafuta. Kodi. Nunua. Uza.',
@@ -65,6 +67,8 @@ export const STRINGS = {
     savedListings: 'Matangazo yaliyohifadhiwa',
     noSaved: 'Hakuna kilichohifadhiwa bado — gusa Hifadhi kwenye tangazo.',
     sortLabel: 'Panga kwa',
+    explore: 'Gundua',
+    activity: 'Shughuli',
   },
 } as const;
 

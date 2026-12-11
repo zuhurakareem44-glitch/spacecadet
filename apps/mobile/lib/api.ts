@@ -40,6 +40,13 @@ export interface SessionUser {
   displayName: string;
 }
 
+export interface MobileParty {
+  id: string;
+  kind: 'individual' | 'organization';
+  displayName: string;
+  role: string;
+}
+
 export async function saveSession(token: string, user: SessionUser): Promise<void> {
   await SecureStore.setItemAsync(TOKEN_KEY, token);
   await SecureStore.setItemAsync(USER_KEY, JSON.stringify(user));
@@ -150,5 +157,17 @@ export const mobileApi = {
   },
   recordView(listingId: string) {
     return request(`/listings/${listingId}/view`, { method: 'POST' });
+  },
+  myOrganizations() {
+    return request<MobileParty[]>('/organizations');
+  },
+  personalParty() {
+    return request<MobileParty | null>('/organizations/me/personal');
+  },
+  createOrganization(legalName: string, phone?: string) {
+    return request<{ id: string; legalName: string; countryCode: string; role: string }>('/organizations', {
+      method: 'POST',
+      body: JSON.stringify({ legalName, phone }),
+    });
   },
 };

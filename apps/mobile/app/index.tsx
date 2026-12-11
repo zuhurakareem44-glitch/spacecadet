@@ -1,11 +1,14 @@
 /**
- * Explore (SPEC §18.2/§18.6): mobile-first, low-bandwidth friendly list.
- * Public browsing needs no account; prices always show currency + unit.
+ * Explore: mobile-first, low-bandwidth friendly list. Public browsing
+ * needs no account; prices always show currency + unit. Sharp search
+ * panel, category chips, image-led cards with a designed fallback (never
+ * fake photos), mode badge carried by text + colour.
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -16,6 +19,18 @@ import {
 import { Link } from 'expo-router';
 import { mobileApi, type MobileListing } from '../lib/api';
 import { STRINGS, getLocale, setLocale as persistLocale, type Locale } from '../lib/i18n';
+import { brand, colors, neutral, radius, semantic, spacing } from '../lib/theme';
+import {
+  IconBed,
+  IconBuilding,
+  IconCar,
+  IconCompass,
+  IconHome,
+  IconImage,
+  IconLand,
+  IconSearch,
+  IconWrench,
+} from '../lib/icons';
 
 const SORTS = [
   { key: 'newest', en: 'Newest', sw: 'Mpya' },
@@ -24,26 +39,42 @@ const SORTS = [
 ];
 
 const CATEGORIES = [
-  { slug: '', label: 'All' },
-  { slug: 'stays', label: 'Stays' },
-  { slug: 'residential-property', label: 'Property' },
-  { slug: 'land', label: 'Land' },
-  { slug: 'vehicles', label: 'Vehicles' },
-  { slug: 'equipment', label: 'Equipment' },
+  { slug: '', label: 'All', labelSw: 'Yote' },
+  { slug: 'stays', label: 'Stays', labelSw: 'Malazi' },
+  { slug: 'residential-property', label: 'Property', labelSw: 'Nyumba' },
+  { slug: 'land', label: 'Land', labelSw: 'Ardhi' },
+  { slug: 'vehicles', label: 'Vehicles', labelSw: 'Magari' },
+  { slug: 'equipment', label: 'Equipment', labelSw: 'Vifaa' },
 ];
 
-const MODE_LABELS: Record<string, string> = {
-  managed_booking: 'Book online',
-  enquiry_only: 'Enquiry only',
-  offer_and_deal: 'Make an offer',
-  external_transaction: 'Off-platform deal',
+const MODE_STYLES: Record<string, { label: string; bg: string; fg: string }> = {
+  managed_booking: { label: 'Book online', bg: brand.primary, fg: '#FFFFFF' },
+  enquiry_only: { label: 'Enquiry', bg: neutral[100], fg: neutral[700] },
+  offer_and_deal: { label: 'Make an offer', bg: brand.lime100, fg: '#075C3B' },
+  external_transaction: { label: 'Off-platform deal', bg: neutral[100], fg: neutral[700] },
 };
+
+const CATEGORY_ICONS: Record<string, React.ReactNode> = {
+  stays: <IconBed size={26} color={brand.emerald} />,
+  'residential-property': <IconHome size={26} color={brand.emerald} />,
+  'commercial-property': <IconBuilding size={26} color={brand.emerald} />,
+  land: <IconLand size={26} color={brand.emerald} />,
+  vehicles: <IconCar size={26} color={brand.emerald} />,
+  equipment: <IconWrench size={26} color={brand.emerald} />,
+};
+
+/** Cover image key if the API provides one on the summary (defensive). */
+function coverOf(item: MobileListing): string | null {
+  const v = (item as unknown as { coverObjectKey?: string | null }).coverObjectKey;
+  return typeof v === 'string' && v !== '' ? v : null;
+}
 
 function formatMobilePrice(amountMinor: string, currency: string, priceUnit: string): string {
   const exponent = currency === 'UGX' || currency === 'RWF' ? 0 : 2;
   const value = BigInt(amountMinor);
   const whole = exponent === 0 ? value.toString() : (value / 100n).toString();
   const fraction = exponent === 0 ? '' : `.${(value % 100n).toString().padStart(2, '0')}`;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const unit =
     priceUnit === 'per_night' ? '/night'
     : priceUnit === 'per_day' ? '/day'
@@ -51,7 +82,7 @@ function formatMobilePrice(amountMinor: string, currency: string, priceUnit: str
     : priceUnit === 'per_week' ? '/week'
     : priceUnit === 'per_hour' ? '/hour'
     : '';
-  return `${currency} ${whole}${fraction} ${unit}`.trim();
+  return `${currency} ${grouped}${fraction} ${unit}`.trim();
 }
 
 export default function ExploreScreen() {
@@ -64,6 +95,7 @@ export default function ExploreScreen() {
   const [sort, setSort] = useState('newest');
   const [locale, setLocaleState] = useState<Locale>('en');
   const t = STRINGS[locale];
+  const sw = locale === 'sw';
 
   useEffect(() => {
     void getLocale().then(setLocaleState);
@@ -91,8 +123,11 @@ export default function ExploreScreen() {
       <View style={styles.hero}>
         <View style={styles.heroRow}>
           <View style={{ flex: 1 }}>
+            <Text style={styles.heroKicker}>{sw ? 'Mwanza, Tanzania' : 'Mwanza, Tanzania'}</Text>
             <Text style={styles.heroTitle}>{t.tagline}</Text>
-            <Text style={styles.heroSub}>Mwanza, Tanzania · prices in TZS with units shown</Text>
+            <Text style={styles.heroSub}>
+              {sw ? 'Bei huonyesha kipimo na sarafu yake.' : 'Prices always show their unit and currency.'}
+            </Text>
           </View>
           <View style={styles.langToggle} accessibilityRole="radiogroup" accessibilityLabel="Language">
             {(['en', 'sw'] as Locale[]).map((l) => (
@@ -111,53 +146,65 @@ export default function ExploreScreen() {
         </View>
       </View>
 
-      <TextInput
-        style={styles.input}
-        placeholder={t.searchPlaceholder}
-        value={query}
-        onChangeText={setQuery}
-        onSubmitEditing={load}
-        returnKeyType="search"
-        accessibilityLabel={t.search}
-      />
-
-      <View style={styles.chips}>
-        {CATEGORIES.map((c) => (
-          <Pressable
-            key={c.slug || 'all'}
-            onPress={() => setCategory(c.slug)}
-            style={[styles.chip, category === c.slug ? styles.chipActive : null]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: category === c.slug }}
-            accessibilityLabel={c.label}
-          >
-            <Text style={[styles.chipText, category === c.slug ? styles.chipTextActive : null]}>{c.label}</Text>
-          </Pressable>
-        ))}
+      {/* Search panel */}
+      <View style={styles.searchPill}>
+        <IconSearch size={19} color={neutral[500]} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder={t.searchPlaceholder}
+          placeholderTextColor={neutral[500]}
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={load}
+          returnKeyType="search"
+          accessibilityLabel={t.search}
+        />
       </View>
 
       <View style={styles.chips} accessibilityLabel={t.sortLabel}>
-        {SORTS.map((s) => (
-          <Pressable
-            key={s.key}
-            onPress={() => setSort(s.key)}
-            style={[styles.chip, sort === s.key ? styles.chipActive : null]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: sort === s.key }}
-            accessibilityLabel={locale === 'sw' ? s.sw : s.en}
-          >
-            <Text style={[styles.chipText, sort === s.key ? styles.chipTextActive : null]}>{locale === 'sw' ? s.sw : s.en}</Text>
-          </Pressable>
-        ))}
+        {CATEGORIES.map((c) => {
+          const active = category === c.slug;
+          const label = sw ? c.labelSw : c.label;
+          return (
+            <Pressable
+              key={c.slug || 'all'}
+              onPress={() => setCategory(c.slug)}
+              style={({ pressed }) => [styles.chip, active ? styles.chipActive : null, pressed ? styles.chipPressed : null]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={label}
+            >
+              <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={styles.chips} accessibilityLabel={t.sortLabel}>
+        {SORTS.map((s) => {
+          const active = sort === s.key;
+          return (
+            <Pressable
+              key={s.key}
+              onPress={() => setSort(s.key)}
+              style={({ pressed }) => [styles.chip, active ? styles.chipActive : null, pressed ? styles.chipPressed : null]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={sw ? s.sw : s.en}
+            >
+              <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{sw ? s.sw : s.en}</Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {loading ? (
         <View accessibilityLabel="Loading listings">
-          <ActivityIndicator size="large" color="#0e7c7b" style={styles.loader} />
-          <Text style={styles.loadingText}>{locale === 'sw' ? 'Inapakia…' : 'Loading…'}</Text>
+          <ActivityIndicator size="large" color={colors.primary} style={styles.loader} />
+          <Text style={styles.loadingText}>{sw ? 'Inapakia…' : 'Loading…'}</Text>
         </View>
       ) : error ? (
-        <View style={styles.empty}>
+        <View style={styles.empty} accessibilityLiveRegion="assertive">
           <Text style={styles.emptyTitle}>{error}</Text>
           <Pressable style={styles.retry} onPress={load} accessibilityRole="button" accessibilityLabel={t.retry}>
             <Text style={styles.retryText}>{t.retry}</Text>
@@ -165,6 +212,7 @@ export default function ExploreScreen() {
         </View>
       ) : listings.length === 0 ? (
         <View style={styles.empty}>
+          <IconCompass size={28} color={brand.primary} />
           <Text style={styles.emptyTitle}>{t.noResults}</Text>
           <Text style={styles.emptySub}>{t.noResultsHint}</Text>
         </View>
@@ -172,18 +220,40 @@ export default function ExploreScreen() {
         <FlatList
           data={listings}
           keyExtractor={(item) => item.id}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} />}
+          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} colors={[colors.primary]} />}
           renderItem={({ item }) => {
             const offer = item.offers[0];
+            const mode = offer ? MODE_STYLES[offer.transactionMode] : undefined;
+            const cover = coverOf(item);
             return (
               <Link href={`/listing/${item.slug ?? item.id}`} asChild>
-                <Pressable style={styles.card} accessibilityRole="link">
-                  <Text style={styles.badge}>{offer ? (MODE_LABELS[offer.transactionMode] ?? offer.transactionMode) : ''}</Text>
+                <Pressable
+                  style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
+                  accessibilityRole="link"
+                  accessibilityLabel={item.title}
+                >
+                  <View style={styles.cardImageWrap}>
+                    {cover ? (
+                      <Image source={{ uri: cover }} style={styles.cardImage} resizeMode="cover" accessibilityLabel={item.title} />
+                    ) : (
+                      <View style={[styles.cardImage, styles.cardFallback]}>
+                        {CATEGORY_ICONS[item.categorySlug] ?? <IconImage size={26} color={brand.emerald} />}
+                      </View>
+                    )}
+                    {mode ? (
+                      <View style={[styles.badge, { backgroundColor: mode.bg }]}>
+                        <Text style={[styles.badgeText, { color: mode.fg }]}>{mode.label}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text>
                   <Text style={styles.cardDesc} numberOfLines={2}>{item.description}</Text>
                   {offer ? (
                     <Text style={styles.price}>{formatMobilePrice(offer.amountMinor, offer.currency, offer.priceUnit)}</Text>
-                  ) : null}
+                  ) : (
+                    <Text style={styles.priceOnEnquiry}>{sw ? 'Bei kwa maswali' : 'Price on enquiry'}</Text>
+                  )}
                   <Text style={styles.meta}>{item.categorySlug.replace(/-/g, ' ')}</Text>
                 </Pressable>
               </Link>
@@ -201,35 +271,97 @@ export default function ExploreScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fbfaf7', padding: 16 },
-  hero: { backgroundColor: '#0b2a4a', borderRadius: 16, padding: 18, marginBottom: 14 },
-  heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  langToggle: { flexDirection: 'row', borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)', borderRadius: 8, overflow: 'hidden' },
-  langBtn: { paddingVertical: 6, paddingHorizontal: 10 },
-  langBtnActive: { backgroundColor: '#e8a33d' },
-  langBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 12 },
-  langBtnTextActive: { color: '#0b2a4a' },
-  loadingText: { textAlign: 'center', color: '#64748b', marginTop: 8 },
-  heroTitle: { color: '#ffffff', fontSize: 22, fontWeight: '800' },
-  heroSub: { color: '#cbd5e1', marginTop: 4, fontSize: 13 },
-  input: { backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#cfd6dd', borderRadius: 10, padding: 12, fontSize: 16 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 12 },
-  chip: { borderWidth: 1, borderColor: '#0e7c7b', borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
-  chipActive: { backgroundColor: '#0e7c7b' },
-  chipText: { color: '#0e7c7b', fontWeight: '600' },
-  chipTextActive: { color: '#ffffff' },
-  loader: { marginTop: 40 },
-  empty: { alignItems: 'center', padding: 24 },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: '#0b2a4a', textAlign: 'center' },
-  emptySub: { color: '#64748b', marginTop: 6, textAlign: 'center' },
-  retry: { marginTop: 12, backgroundColor: '#0e7c7b', borderRadius: 8, paddingVertical: 10, paddingHorizontal: 18 },
-  retryText: { color: '#ffffff', fontWeight: '700' },
-  card: { backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e7e2d6', borderRadius: 14, padding: 16, marginBottom: 12 },
-  badge: { alignSelf: 'flex-start', backgroundColor: '#e8a33d', color: '#0b2a4a', fontSize: 11, fontWeight: '700', borderRadius: 999, paddingVertical: 3, paddingHorizontal: 9, overflow: 'hidden' },
-  cardTitle: { fontSize: 17, fontWeight: '700', color: '#14202e', marginTop: 8 },
-  cardDesc: { color: '#64748b', marginTop: 4 },
-  price: { fontSize: 18, fontWeight: '800', color: '#0b2a4a', marginTop: 8 },
-  meta: { color: '#94a3b8', fontSize: 12, textTransform: 'uppercase', marginTop: 4 },
-  footerNav: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 10 },
-  footerLink: { color: '#0e7c7b', fontWeight: '700', fontSize: 16 },
+  container: { flex: 1, backgroundColor: colors.page, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
+  hero: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderTopWidth: 3,
+    borderTopColor: brand.emerald,
+    borderRadius: radius.sm,
+    padding: spacing.xl,
+    marginBottom: spacing.lg,
+  },
+  heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  heroKicker: { color: brand.emerald, fontSize: 12, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
+  heroTitle: { color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '800', marginTop: 4 },
+  heroSub: { color: colors.textSecondary, fontSize: 13, marginTop: 6, lineHeight: 18 },
+  langToggle: {
+    flexDirection: 'row',
+    backgroundColor: neutral[100],
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  langBtn: { minHeight: 36, justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 12 },
+  langBtnActive: { backgroundColor: colors.surface },
+  langBtnText: { color: colors.textSecondary, fontWeight: '700', fontSize: 12 },
+  langBtnTextActive: { color: colors.text },
+  searchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.lg,
+    minHeight: 52,
+  },
+  searchInput: { flex: 1, fontSize: 16, color: colors.text, paddingVertical: 6 },
+  loadingText: { textAlign: 'center', color: colors.textMuted, marginTop: spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
+  chip: {
+    minHeight: 40,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+  },
+  chipActive: { backgroundColor: neutral[900], borderColor: neutral[900] },
+  chipPressed: { opacity: 0.7 },
+  chipText: { color: colors.text, fontWeight: '600', fontSize: 14 },
+  chipTextActive: { color: '#FFFFFF' },
+  loader: { marginTop: spacing['4xl'] },
+  listContent: { paddingTop: spacing.lg, paddingBottom: spacing.md },
+  empty: { alignItems: 'center', padding: spacing['2xl'], gap: spacing.sm },
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: colors.text, textAlign: 'center' },
+  emptySub: { color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
+  retry: {
+    marginTop: spacing.md,
+    backgroundColor: colors.primary,
+    borderRadius: radius.sm,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+  },
+  retryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+  card: { marginBottom: spacing['2xl'] },
+  cardPressed: { opacity: 0.85 },
+  cardImageWrap: { position: 'relative' },
+  cardImage: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: neutral[100] },
+  cardFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: brand.limeSoft },
+  badge: {
+    position: 'absolute',
+    left: spacing.md,
+    top: spacing.md,
+    borderRadius: radius.xs,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    overflow: 'hidden',
+  },
+  badgeText: { fontSize: 11, fontWeight: '700' },
+  cardTitle: { fontSize: 17, fontWeight: '600', lineHeight: 22, color: colors.text, marginTop: spacing.md },
+  cardDesc: { color: colors.textSecondary, marginTop: 4, lineHeight: 20, fontSize: 14 },
+  price: { fontSize: 18, fontWeight: '800', color: colors.text, marginTop: spacing.sm },
+  priceOnEnquiry: { fontSize: 14, fontWeight: '600', color: colors.textMuted, marginTop: spacing.sm },
+  meta: { color: colors.textMuted, fontSize: 12, marginTop: 4, textTransform: 'capitalize' },
+  footerNav: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.md },
+  footerLink: { color: brand.primary, fontWeight: '700', fontSize: 16, paddingVertical: 8 },
+  _successSoft: { color: semantic.success },
 });

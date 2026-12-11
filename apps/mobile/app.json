@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "splash": {
-      "backgroundColor": "#0b2a4a"
+      "backgroundColor": "#F8FAF7"
     },
     "assetBundlePatterns": ["**/*"],
     "ios": {
@@ -17,7 +17,7 @@
     "android": {
       "package": "tz.spacecadet.app",
       "adaptiveIcon": {
-        "backgroundColor": "#0b2a4a"
+        "backgroundColor": "#075C3B"
       },
       "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"]
     },

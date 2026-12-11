@@ -1,17 +1,27 @@
 /**
- * Listing detail (SPEC §18.6, Directive §11): deep-linkable
- * (spacecadet://listing/:slug), offline-honest, availability checked before
- * holds, save/report actions, view recorded for signed-in users.
+ * Listing detail: deep-linkable (spacecadet://listing/:slug),
+ * offline-honest, availability checked before holds, save/report
+ * actions, view recorded for signed-in users. The CTA matches the
+ * transaction model — "Hold & pay" only for managed bookings, never for
+ * enquiry-led sales.
  */
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { getToken, mobileApi, type MobileListing } from '../../lib/api';
 import { STRINGS, getLocale, type Locale } from '../../lib/i18n';
+import { colors, neutral, radius, semantic, spacing } from '../../lib/theme';
+import { IconAlert, IconCheck, IconFlag, IconHeart, IconHeartFilled, IconImage } from '../../lib/icons';
+
+interface MediaItem {
+  id?: string;
+  objectKey?: string;
+  moderationState?: string;
+}
 
 export default function ListingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [listing, setListing] = useState<(MobileListing & { media: unknown[] }) | null>(null);
+  const [listing, setListing] = useState<(MobileListing & { media: MediaItem[] }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -21,12 +31,13 @@ export default function ListingScreen() {
   const [locale, setLocaleState] = useState<Locale>('en');
   const [bookedRanges, setBookedRanges] = useState<Array<{ startsAt: string; endsAt: string }>>([]);
   const t = STRINGS[locale];
+  const sw = locale === 'sw';
 
   useEffect(() => {
     void getLocale().then(setLocaleState);
     (async () => {
       try {
-        const res = await mobileApi.getListing(String(id));
+        const res = (await mobileApi.getListing(String(id))) as MobileListing & { media: MediaItem[] };
         setListing(res);
         if (await getToken()) {
           void mobileApi.recordView(res.id).catch(() => undefined);
@@ -59,7 +70,7 @@ export default function ListingScreen() {
     setMessage(null);
     try {
       if (!(await getToken())) {
-        setError(locale === 'sw' ? 'Ingia kwanza (kibonyezo cha Kuingia).' : 'Please sign in first.');
+        setError(sw ? 'Ingia kwanza (kibonyezo cha Kuingia).' : 'Please sign in first.');
         return;
       }
       if (kind === 'book') {
@@ -73,10 +84,10 @@ export default function ListingScreen() {
           return;
         }
         const hold = await mobileApi.placeHold(offer.id, { startsAt: start.toISOString(), endsAt: end.toISOString() });
-        setMessage(`Hold placed (${hold.status}) — ${hold.totalMinor} ${hold.currency}. ${locale === 'sw' ? 'Nafasi inathibitishwa tu baada ya malipo yaliyothibitishwa.' : 'Booking confirms only after a verified provider event.'}`);
+        setMessage(`Hold placed (${hold.status}) — ${hold.totalMinor} ${hold.currency}. ${sw ? 'Nafasi inathibitishwa tu baada ya malipo yaliyothibitishwa.' : 'Booking confirms only after a verified provider event.'}`);
       } else {
         const res = await mobileApi.createEnquiry(offer.id, enquiryText || undefined);
-        setMessage(`Enquiry sent (${res.status}). ${locale === 'sw' ? 'Muuzaji atajibu kwenye SpaceCadet Yangu.' : 'The seller responds in My SpaceCadet.'}`);
+        setMessage(`Enquiry sent (${res.status}). ${sw ? 'Muuzaji atajibu kwenye SpaceCadet Yangu.' : 'The seller responds in My SpaceCadet.'}`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
@@ -88,7 +99,7 @@ export default function ListingScreen() {
   async function toggleSave() {
     if (!listing) return;
     if (!(await getToken())) {
-      setError(locale === 'sw' ? 'Ingia kwanza kuhifadhi.' : 'Sign in to save listings.');
+      setError(sw ? 'Ingia kwanza kuhifadhi.' : 'Sign in to save listings.');
       return;
     }
     const next = !saved;
@@ -106,17 +117,17 @@ export default function ListingScreen() {
     if (!listing) return;
     Alert.alert(
       t.report,
-      locale === 'sw' ? 'Ripoti tangazo hili kwa timu ya usimamizi?' : 'Report this listing to moderation?',
+      sw ? 'Ripoti tangazo hili kwa timu ya usimamizi?' : 'Report this listing to moderation?',
       [
-        { text: locale === 'sw' ? 'Ghairi' : 'Cancel', style: 'cancel' },
+        { text: sw ? 'Ghairi' : 'Cancel', style: 'cancel' },
         {
-          text: locale === 'sw' ? 'Ripoti' : 'Report',
+          text: sw ? 'Ripoti' : 'Report',
           style: 'destructive',
           onPress: () => {
             void (async () => {
               try {
                 await mobileApi.reportListing(listing.id, 'reported_in_app');
-                setMessage(locale === 'sw' ? 'Asante — ripoti imepokelewa.' : 'Thank you — report received by moderation.');
+                setMessage(sw ? 'Asante — ripoti imepokelewa.' : 'Thank you — report received by moderation.');
               } catch (err) {
                 setError(err instanceof Error ? err.message : 'Could not file report');
               }
@@ -127,43 +138,71 @@ export default function ListingScreen() {
     );
   }
 
-  if (loading) return <ActivityIndicator size="large" color="#0e7c7b" style={styles.loader} accessibilityLabel="Loading listing" />;
+  if (loading) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator size="large" color={colors.primary} accessibilityLabel="Loading listing" />
+        <Text style={styles.loadingText}>{sw ? 'Inapakia…' : 'Loading…'}</Text>
+      </View>
+    );
+  }
   if (!listing) {
     return (
       <View style={styles.container}>
-        <Text style={styles.error}>{error ?? 'Listing not found'}</Text>
+        <Text style={styles.errorText} accessibilityLiveRegion="assertive">{error ?? 'Listing not found'}</Text>
       </View>
     );
   }
 
   const offer = listing.offers[0];
   const published = listing.status === 'published';
+  const cover = listing.media.find((m) => m.moderationState === 'approved' && m.objectKey)?.objectKey ?? null;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.gallery}>
+        {cover ? (
+          <Image source={{ uri: cover }} style={styles.coverImage} resizeMode="cover" accessibilityLabel={listing.title} />
+        ) : (
+          <View style={[styles.coverImage, styles.coverFallback]}>
+            <IconImage size={34} color={colors.primary} />
+            <Text style={styles.coverFallbackText}>{listing.categorySlug.replace(/-/g, ' ')}</Text>
+            <Text style={styles.coverFallbackSub}>{sw ? 'Hakuna picha zilizoidhinishwa bado' : 'No approved photos yet'}</Text>
+          </View>
+        )}
+      </View>
+
       <Text style={styles.category}>{listing.categorySlug.replace(/-/g, ' ')}</Text>
       <Text style={styles.title}>{listing.title}</Text>
       <Text style={styles.desc}>{listing.description}</Text>
 
       <View style={styles.actionRow}>
         <Pressable
-          style={[styles.chipBtn, saved ? styles.chipBtnActive : null]}
+          style={({ pressed }) => [styles.chipBtn, saved ? styles.chipBtnActive : null, pressed ? styles.chipPressed : null]}
           onPress={() => void toggleSave()}
           accessibilityRole="button"
           accessibilityState={{ selected: saved }}
           accessibilityLabel={saved ? t.saved : t.save}
         >
-          <Text style={[styles.chipBtnText, saved ? styles.chipBtnTextActive : null]}>{saved ? `♥ ${t.saved}` : `♡ ${t.save}`}</Text>
+          {saved ? <IconHeartFilled size={17} /> : <IconHeart size={17} color={neutral[800]} />}
+          <Text style={[styles.chipBtnText, saved ? styles.chipBtnTextActive : null]}>{saved ? t.saved : t.save}</Text>
         </Pressable>
-        <Pressable style={styles.chipBtn} onPress={report} accessibilityRole="button" accessibilityLabel={t.report}>
-          <Text style={styles.chipBtnText}>⚑ {t.report}</Text>
+        <Pressable
+          style={({ pressed }) => [styles.chipBtn, pressed ? styles.chipPressed : null]}
+          onPress={report}
+          accessibilityRole="button"
+          accessibilityLabel={t.report}
+        >
+          <IconFlag size={16} color={neutral[600]} />
+          <Text style={styles.chipBtnTextMuted}>{t.report}</Text>
         </Pressable>
       </View>
 
       {!published ? (
-        <View style={styles.warning}>
+        <View style={styles.warning} accessibilityLiveRegion="polite">
+          <IconAlert size={18} color={semantic.warning} />
           <Text style={styles.warningText}>
-            {locale === 'sw' ? 'Tangazo hili halipatikani kwa sasa' : 'This listing is not currently available'} ({listing.status.replace(/_/g, ' ')}).
+            {sw ? 'Tangazo hili halipatikani kwa sasa' : 'This listing is not currently available'} ({listing.status.replace(/_/g, ' ')}).
           </Text>
         </View>
       ) : null}
@@ -178,35 +217,40 @@ export default function ListingScreen() {
             <>
               {bookedRanges.length > 0 ? (
                 <Text style={styles.availNote}>
-                  {locale === 'sw' ? 'Tarehe zilizookwa:' : 'Reserved dates:'}{' '}
+                  {sw ? 'Tarehe zilizookwa:' : 'Reserved dates:'}{' '}
                   {bookedRanges.slice(0, 3).map((r) => `${new Date(r.startsAt).toLocaleDateString()}–${new Date(r.endsAt).toLocaleDateString()}`).join(' · ')}
                 </Text>
               ) : null}
               <Pressable
-                style={styles.primary}
+                style={({ pressed }) => [styles.primary, pressed ? styles.primaryPressed : null]}
                 onPress={() => void act('book')}
                 disabled={busy || !published}
                 accessibilityRole="button"
                 accessibilityLabel={t.holdAndPay}
+                accessibilityState={{ disabled: busy || !published }}
               >
-                <Text style={styles.primaryText}>{busy ? '…' : `${t.holdAndPay} (${locale === 'sw' ? 'siku 7 baadaye' : 'in 7 days'})`}</Text>
+                <Text style={styles.primaryText}>{busy ? '…' : `${t.holdAndPay} (${sw ? 'siku 7 baadaye' : 'in 7 days'})`}</Text>
               </Pressable>
             </>
           ) : (
             <>
+              <Text style={styles.inputLabel}>{sw ? 'Ujumbe kwa muuzaji' : 'Message to seller'}</Text>
               <TextInput
                 style={styles.input}
-                placeholder={locale === 'sw' ? 'Ujumbe kwa muuzaji (hiari)' : 'Message to seller (optional)'}
+                placeholder={sw ? 'Ujumbe kwa muuzaji (hiari)' : 'Message to seller (optional)'}
+                placeholderTextColor={neutral[500]}
                 value={enquiryText}
                 onChangeText={setEnquiryText}
                 accessibilityLabel="Enquiry message"
+                multiline
               />
               <Pressable
-                style={styles.primary}
+                style={({ pressed }) => [styles.primary, pressed ? styles.primaryPressed : null]}
                 onPress={() => void act('enquire')}
                 disabled={busy || !published}
                 accessibilityRole="button"
                 accessibilityLabel={t.sendEnquiry}
+                accessibilityState={{ disabled: busy || !published }}
               >
                 <Text style={styles.primaryText}>{busy ? '…' : t.sendEnquiry}</Text>
               </Pressable>
@@ -215,11 +259,21 @@ export default function ListingScreen() {
         </View>
       ) : null}
 
-      {message ? <Text style={styles.success} accessibilityLiveRegion="polite">{message}</Text> : null}
-      {error ? <Text style={styles.error} accessibilityLiveRegion="assertive">{error}</Text> : null}
+      {message ? (
+        <View style={styles.feedbackOk} accessibilityLiveRegion="polite">
+          <IconCheck size={17} color={semantic.success} />
+          <Text style={styles.feedbackOkText}>{message}</Text>
+        </View>
+      ) : null}
+      {error ? (
+        <View style={styles.feedbackErr} accessibilityLiveRegion="assertive">
+          <IconAlert size={17} color={semantic.danger} />
+          <Text style={styles.feedbackErrText}>{error}</Text>
+        </View>
+      ) : null}
 
       <Text style={styles.note}>
-        {locale === 'sw'
+        {sw
           ? 'Maswali/muamila kamwe hayadai SpaceCadet hubeba pesa zako au kuhakikisha uhamisho wa kisheria. Nafasi za mtandaoni huisha baada ya dakika 30 bila malipo yaliyothibitishwa.'
           : 'Enquiry/deal listings never imply SpaceCadet holds your money or guarantees legal transfer. Booked-online holds expire after 30 minutes if payment isn’t confirmed.'}
       </Text>
@@ -228,27 +282,101 @@ export default function ListingScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fbfaf7' },
-  content: { padding: 16 },
-  loader: { marginTop: 48 },
-  category: { textTransform: 'uppercase', color: '#0e7c7b', fontWeight: '700', fontSize: 12 },
-  title: { fontSize: 24, fontWeight: '800', color: '#0b2a4a', marginTop: 6 },
-  desc: { color: '#334155', marginTop: 10, lineHeight: 22 },
-  actionRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  chipBtn: { borderWidth: 1, borderColor: '#cfd6dd', borderRadius: 999, paddingVertical: 8, paddingHorizontal: 16, backgroundColor: '#ffffff' },
-  chipBtnActive: { backgroundColor: '#0e7c7b', borderColor: '#0e7c7b' },
-  chipBtnText: { fontWeight: '700', color: '#0b2a4a' },
-  chipBtnTextActive: { color: '#ffffff' },
-  warning: { backgroundColor: '#fef3c7', borderRadius: 10, padding: 12, marginTop: 14 },
-  warningText: { color: '#92400e', fontWeight: '600' },
-  card: { backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e7e2d6', borderRadius: 14, padding: 16, marginTop: 16 },
-  price: { fontSize: 20, fontWeight: '800', color: '#0b2a4a' },
-  mode: { color: '#64748b', marginTop: 4, textTransform: 'capitalize' },
-  availNote: { color: '#64748b', fontSize: 12, marginTop: 8 },
-  primary: { backgroundColor: '#0e7c7b', borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 14 },
-  primaryText: { color: '#ffffff', fontWeight: '700', fontSize: 16 },
-  input: { borderWidth: 1, borderColor: '#cfd6dd', borderRadius: 10, padding: 12, marginTop: 14, backgroundColor: '#ffffff', minHeight: 48 },
-  success: { color: '#065f46', marginTop: 14, fontWeight: '600' },
-  error: { color: '#b91c1c', marginTop: 14, fontWeight: '600', padding: 16 },
-  note: { color: '#94a3b8', fontSize: 12, marginTop: 18, lineHeight: 18 },
+  container: { flex: 1, backgroundColor: colors.page },
+  content: { padding: spacing.lg, paddingBottom: spacing['4xl'] },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.page, gap: spacing.sm },
+  loadingText: { color: colors.textMuted, fontSize: 14 },
+  gallery: { marginBottom: spacing.lg },
+  coverImage: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: neutral[100] },
+  coverFallback: { alignItems: 'center', justifyContent: 'center', gap: spacing.xs, backgroundColor: '#F5FBE3' },
+  coverFallbackText: { color: colors.textSecondary, fontWeight: '700', fontSize: 14, textTransform: 'capitalize', marginTop: spacing.sm },
+  coverFallbackSub: { color: colors.textMuted, fontSize: 12 },
+  category: { textTransform: 'uppercase', letterSpacing: 0.6, color: colors.primary, fontWeight: '700', fontSize: 12 },
+  title: { fontSize: 26, lineHeight: 32, fontWeight: '800', color: colors.text, marginTop: spacing.xs },
+  desc: { color: neutral[700], marginTop: spacing.md, lineHeight: 23, fontSize: 15 },
+  actionRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  chipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingVertical: 8,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surface,
+  },
+  chipBtnActive: { backgroundColor: neutral[900], borderColor: neutral[900] },
+  chipPressed: { opacity: 0.7 },
+  chipBtnText: { fontWeight: '700', color: colors.text, fontSize: 14 },
+  chipBtnTextMuted: { fontWeight: '600', color: neutral[600], fontSize: 14 },
+  chipBtnTextActive: { color: '#FFFFFF' },
+  warning: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: semantic.warningSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  warningText: { flex: 1, color: '#7C4A08', fontWeight: '600', lineHeight: 20 },
+  card: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.xl,
+    marginTop: spacing.lg,
+  },
+  price: { fontSize: 21, fontWeight: '800', color: colors.text },
+  mode: { color: colors.textSecondary, marginTop: 4, textTransform: 'capitalize', fontSize: 14 },
+  availNote: { color: colors.textMuted, fontSize: 12, marginTop: spacing.sm, lineHeight: 17 },
+  inputLabel: { fontWeight: '600', fontSize: 13, color: neutral[800], marginTop: spacing.lg, marginBottom: spacing.xs },
+  primary: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.sm,
+    minHeight: 52,
+    justifyContent: 'center',
+    paddingVertical: 13,
+    paddingHorizontal: spacing.xl,
+    alignItems: 'center',
+    marginTop: spacing.lg,
+  },
+  primaryPressed: { backgroundColor: colors.primaryHover },
+  primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    backgroundColor: colors.surface,
+    minHeight: 52,
+    fontSize: 16,
+    color: colors.text,
+  },
+  feedbackOk: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: semantic.successSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  feedbackOkText: { flex: 1, color: semantic.success, fontWeight: '600', lineHeight: 20 },
+  feedbackErr: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: semantic.dangerSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  feedbackErrText: { flex: 1, color: semantic.danger, fontWeight: '600', lineHeight: 20 },
+  errorText: { color: semantic.danger, fontWeight: '600', padding: spacing.lg, lineHeight: 21 },
+  note: { color: colors.textMuted, fontSize: 12, marginTop: spacing.xl, lineHeight: 18 },
 });
