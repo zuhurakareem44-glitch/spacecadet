@@ -10,6 +10,7 @@
  * `window`, and the default icon images (which break under bundlers) are
  * replaced with an inline SVG pin in brand colours.
  */
+import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { createRoot } from 'react-dom/client';

@@ -8,8 +8,8 @@
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import { api, type SearchParams } from '../../lib/api';
-import nextDynamic from 'next/dynamic';
 import { ListingCard } from '../../components/ListingCard';
+import { ListingMapLazy as ListingMap } from '../../components/ListingMapLazy';
 import { EmptyState, ErrorState } from '../../components/States';
 import { IconMapPin, IconX } from '../../components/icons';
 import { categoryLabels, dict, getLocale } from '../../lib/i18n';
@@ -18,18 +18,7 @@ import type { MapMarker } from '../../lib/mapMarkers';
 
 export const dynamic = 'force-dynamic';
 
-/** Leaflet touches `window` on import — load the map client-only. */
-const ListingMap = nextDynamic(
-  () => import('../../components/ListingMap').then((m) => m.ListingMap),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-[420px] items-center justify-center border border-sc-neutral-200 bg-sc-neutral-50 sm:h-[480px]" role="status" aria-label="Loading map">
-        <div className="sc-skeleton h-8 w-40" aria-hidden="true" />
-      </div>
-    ),
-  },
-);
+/** Leaflet touches `window` on import — loaded client-only via ListingMapLazy. */
 
 type RawParams = { [key: string]: string | string[] | undefined };
 
