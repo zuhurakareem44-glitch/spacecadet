@@ -38,6 +38,23 @@ export interface ListingDetail extends Omit<ListingSummary, 'offers'> {
   offers: Array<ApiOffer & { feesMinor?: string | null; depositMinor?: string | null }>;
   media: Array<{ id: string; objectKey: string; mediaType: string; moderationState: string }>;
   asset: Record<string, unknown> | null;
+  /** Public represented-party summary (display name, kind, country) or null. */
+  seller?: { id: string; kind: string; displayName: string; countryCode: string } | null;
+}
+
+export interface OrganizationSummary {
+  id: string;
+  legalName?: string;
+  kind: 'individual' | 'organization';
+  displayName: string;
+  role: string;
+}
+
+export interface OrgParty {
+  id: string;
+  kind: 'individual' | 'organization';
+  displayName: string;
+  role: string;
 }
 
 export interface BookingSummary {
@@ -62,9 +79,13 @@ export class ApiClientError extends Error {
 
 async function request<T>(
   path: string,
-  init: RequestInit & { token?: string } = {},
+  init: RequestInit & { token?: string; revalidate?: number } = {},
 ): Promise<T> {
-  const { token, headers, ...rest } = init;
+  const { token, headers, revalidate, ...rest } = init;
+  const isPublicRead =
+    !token &&
+    (!rest.method || rest.method.toUpperCase() === 'GET') &&
+    revalidate === undefined;
   const res = await fetch(`${BASE_URL}${path}`, {
     ...rest,
     headers: {
@@ -72,7 +93,11 @@ async function request<T>(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(headers ?? {}),
     },
-    cache: 'no-store',
+    // Public reads use Next's data cache (30s) so SSR pages and repeat
+    // visits don't re-hit the API; authed/private reads never cache.
+    cache: token ? 'no-store' : isPublicRead ? 'force-cache' : 'no-store',
+    ...(isPublicRead ? { next: { revalidate: 30 } } : {}),
+    ...(revalidate !== undefined ? { next: { revalidate } } : {}),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
@@ -174,14 +199,49 @@ export const api = {
   getListing(idOrSlug: string): Promise<ListingDetail> {
     return request(`/listings/${encodeURIComponent(idOrSlug)}`);
   },
-  mapListings(): Promise<{ markers: Array<{ listingId: string; title: string; latitude: number | null; longitude: number | null; precision: string }> }> {
-    return request('/map/listings');
+  mapListings(params: SearchParams = {}): Promise<{
+    markers: Array<{
+      listingId: string;
+      title: string;
+      latitude: number | null;
+      longitude: number | null;
+      precision: string;
+      offers: ApiOffer[];
+    }>;
+  }> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    }
+    const suffix = qs.toString();
+    return request(`/map/listings${suffix ? `?${suffix}` : ''}`);
   },
   login(email: string, password: string): Promise<{ accessToken: string; user: { id: string; email: string; displayName: string } }> {
     return request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
   },
   me(token: string): Promise<{ id: string; email: string; displayName: string; memberships: unknown[]; staffRoles: string[] }> {
     return request('/auth/me', { token });
+  },
+  /** All parties the signed-in user actively represents (personal + orgs). */
+  myOrganizations(token: string): Promise<OrgParty[]> {
+    return request('/organizations', { token });
+  },
+  personalParty(token: string): Promise<OrgParty | null> {
+    return request('/organizations/me/personal', { token });
+  },
+  createOrganization(token: string, body: { legalName: string; countryCode?: string; phone?: string }) {
+    return request<{ id: string; legalName: string; countryCode: string; role: string }>('/organizations', {
+      method: 'POST',
+      token,
+      body: JSON.stringify(body),
+    });
+  },
+  createAsset(token: string, partyId: string, body: Record<string, unknown>) {
+    return request<Record<string, unknown>>(`/organizations/${partyId}/assets`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(body),
+    });
   },
   createEnquiry(token: string, offerId: string, message?: string) {
     return request(`/offers/${offerId}/enquiries`, {
