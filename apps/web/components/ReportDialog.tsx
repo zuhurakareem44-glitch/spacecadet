@@ -1,11 +1,13 @@
 'use client';
 
-/** Report-a-listing dialog (Directive §5): files into the moderation queue.
- *  Native <dialog> for focus semantics; Esc closes; focus returns to trigger. */
+/** Report-a-listing dialog (designprofile §9.3): files into the moderation
+ *  queue. Native <dialog> for focus semantics; Esc closes; focus returns
+ *  to trigger. Discoverable but not visually dominant. */
 import { useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { getToken } from '../lib/session';
 import { toast } from './Toast';
+import { IconFlag } from './icons';
 
 const REASONS = [
   { value: 'suspect_fraud', en: 'Suspect fraud / scam', sw: 'Inashukiwa kuwa ulaghai' },
@@ -48,20 +50,21 @@ export function ReportDialog({ listingId, locale }: { listingId: string; locale:
 
   return (
     <>
-      <button type="button" onClick={open} className="sc-btn-ghost text-sm">
-        ⚑ {locale === 'sw' ? 'Ripoti tangazo' : 'Report listing'}
+      <button type="button" onClick={open} className="sc-chip min-h-11 text-sc-neutral-600">
+        <IconFlag size={16} aria-hidden="true" />
+        {locale === 'sw' ? 'Ripoti' : 'Report'}
       </button>
       <dialog
         ref={dialogRef}
-        className="w-[min(92vw,28rem)] rounded-2xl p-0 shadow-2xl backdrop:bg-black/50"
+        className="sc-menu-in w-[min(92vw,28rem)] rounded-sc-xl border border-sc-neutral-200 p-0 shadow-sc-overlay backdrop:bg-sc-neutral-900/30"
         aria-labelledby="report-title"
       >
         <form onSubmit={submit} className="space-y-4 p-6">
           <div>
-            <h2 id="report-title" className="text-lg font-bold text-[#0b2a4a]">
+            <h2 id="report-title" className="font-display text-lg font-bold text-sc-neutral-900">
               {locale === 'sw' ? 'Ripoti tangazo hili' : 'Report this listing'}
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="mt-1 text-sm leading-relaxed text-sc-neutral-600">
               {locale === 'sw'
                 ? 'Timu yetu itakagua. Tangazo linaweza kufichwa mara moja likiwa na hatari.'
                 : 'Our team will review it. A listing can be hidden immediately if it poses a risk.'}
@@ -90,7 +93,7 @@ export function ReportDialog({ listingId, locale }: { listingId: string; locale:
               placeholder={locale === 'sw' ? 'Kile unachokiona ni kibaya…' : 'What looks wrong…'}
             />
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2.5">
             <button type="submit" className="sc-btn-primary flex-1" disabled={busy}>
               {busy ? '…' : locale === 'sw' ? 'Tuma ripoti' : 'Send report'}
             </button>

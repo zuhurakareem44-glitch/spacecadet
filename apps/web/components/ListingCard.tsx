@@ -2,12 +2,22 @@ import Link from 'next/link';
 import { formatPrice, type ListingSummary } from '../lib/api';
 import type { Locale } from '../lib/i18n';
 import { categoryLabels } from '../lib/i18n';
+import { IconBed, IconBuilding, IconCar, IconHome, IconImage, IconLand, IconWrench } from './icons';
 
 const MODE_STYLES: Record<string, { label: string; swLabel: string; cls: string }> = {
   managed_booking: { label: 'Book online', swLabel: 'Weka nafasi mtandaoni', cls: 'sc-badge-book' },
-  enquiry_only: { label: 'Enquiry only', swLabel: 'Maswali tu', cls: 'sc-badge-enquiry' },
+  enquiry_only: { label: 'Enquiry', swLabel: 'Maswali tu', cls: 'sc-badge-enquiry' },
   offer_and_deal: { label: 'Make an offer', swLabel: 'Toa ofa', cls: 'sc-badge-offer' },
   external_transaction: { label: 'Off-platform deal', swLabel: 'Muamala nje ya jukwaa', cls: 'sc-badge-enquiry' },
+};
+
+const CATEGORY_ICONS: Record<string, React.ReactNode> = {
+  stays: <IconBed size={26} />,
+  'residential-property': <IconHome size={26} />,
+  'commercial-property': <IconBuilding size={26} />,
+  land: <IconLand size={26} />,
+  vehicles: <IconCar size={26} />,
+  equipment: <IconWrench size={26} />,
 };
 
 export function ListingCard({
@@ -23,45 +33,72 @@ export function ListingCard({
   const primaryOffer = listing.offers[0];
   const mode = primaryOffer ? MODE_STYLES[primaryOffer.transactionMode] : undefined;
   const cover = (listing as unknown as { coverObjectKey?: string | null }).coverObjectKey;
+  const categoryLabel = categoryLabels[locale][listing.categorySlug] ?? listing.categorySlug;
 
   return (
-    <article className="sc-card sc-card-hover group overflow-hidden">
-      <Link href={href} className="block focus-visible:outline-3 focus-visible:outline-[#0e7c7b]" aria-label={listing.title}>
-        <div className="relative flex h-40 items-end overflow-hidden bg-gradient-to-br from-[#0b2a4a] via-[#0e7c7b] to-[#e8a33d] p-3">
+    <article className="group relative flex flex-col">
+      <div className="relative border border-sc-neutral-200 bg-white shadow-sc-xs" style={{ borderRadius: 2 }}>
+        <Link
+          href={href}
+          className="block aspect-[4/3] overflow-hidden bg-sc-neutral-100 focus-visible:outline-2 focus-visible:outline-sc-brand-emerald focus-visible:outline-offset-2"
+          style={{ borderRadius: '2px 2px 0 0' }}
+          aria-label={listing.title}
+        >
           {cover ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+            <img
+              src={cover}
+              alt={listing.title}
+              className="h-full w-full object-cover"
+              loading="lazy"
+            />
           ) : (
-            <span className="absolute right-3 top-3 text-2xl opacity-70" aria-hidden="true">
-              {listing.categorySlug === 'land' ? '🌍' : listing.categorySlug === 'vehicles' ? '🚗' : listing.categorySlug === 'stays' ? '🏠' : '◆'}
+            <span className="sc-diagonal flex h-full w-full items-center justify-center bg-sc-neutral-25 text-sc-brand-emerald" aria-hidden="true">
+              <span className="flex flex-col items-center gap-2 opacity-80">
+                {CATEGORY_ICONS[listing.categorySlug] ?? <IconImage size={26} />}
+                <span className="text-xs font-semibold capitalize text-sc-neutral-500">{categoryLabel}</span>
+              </span>
             </span>
           )}
-          <span className={`sc-badge relative ${mode?.cls ?? 'sc-badge-status'}`}>
-            {mode ? (locale === 'sw' ? mode.swLabel : mode.label) : '—'}
-          </span>
+        </Link>
+
+        <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5">
+          {mode ? (
+            <span className={`sc-badge shadow-sc-xs ${mode.cls}`}>
+              {locale === 'sw' ? mode.swLabel : mode.label}
+            </span>
+          ) : null}
         </div>
-      </Link>
-      <div className="p-4">
-        <h3 className="line-clamp-2 text-base font-semibold leading-snug">
-          <Link href={href} className="group-hover:text-[#0e7c7b] focus-visible:outline-2 focus-visible:outline-[#0e7c7b]">{listing.title}</Link>
-        </h3>
-        <p className="mt-1 line-clamp-2 text-sm text-slate-600">{listing.description}</p>
-        <div className="mt-3 flex items-end justify-between gap-2">
-          <div>
+
+        {saveButton ? <div className="absolute right-3 top-3">{saveButton}</div> : null}
+      </div>
+
+      <div className="flex flex-1 flex-col px-1 pt-3">
+        <Link
+          href={href}
+          className="line-clamp-2 text-[16px] font-semibold leading-snug text-sc-neutral-900 focus-visible:outline-2 focus-visible:outline-sc-brand-emerald"
+        >
+          {listing.title}
+        </Link>
+        <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-sc-neutral-600">{listing.description}</p>
+
+        <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+          <div className="min-w-0 border-t border-sc-neutral-100 pt-2.5">
             {primaryOffer ? (
-              <p className="text-lg font-bold text-[#0b2a4a]">
+              <p className="tnum text-[17px] font-bold leading-tight text-sc-neutral-900">
                 {formatPrice(primaryOffer.amountMinor, primaryOffer.currency, primaryOffer.priceUnit)}
               </p>
             ) : (
-              <p className="text-sm text-slate-500">Price on enquiry</p>
+              <p className="text-sm font-medium text-sc-neutral-500">{locale === 'sw' ? 'Bei kwa maswali' : 'Price on enquiry'}</p>
             )}
-            <p className="text-xs uppercase tracking-wide text-slate-500">
-              {categoryLabels[locale][listing.categorySlug] ?? listing.categorySlug} · {listing.countryCode}
+            <p className="mt-0.5 truncate text-xs text-sc-neutral-500">
+              {categoryLabel} · {listing.countryCode}
             </p>
           </div>
-          {saveButton}
         </div>
       </div>
+
+      {/* Hover is kept to the image itself; the card never paints a frame. */}
     </article>
   );
 }
