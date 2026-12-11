@@ -13,12 +13,12 @@ export const dict = {
     tagline: 'Find it. Rent it. Buy it. Sell it.',
     heroTitle: 'Find it. Rent it. Buy it. Sell it.',
     heroSub:
-      'SpaceCadet connects people in Mwanza with stays, homes, land, vehicles and equipment — booked-online rentals where suppliers are approved, and tracked enquiries and offers for everything else.',
+      'Stays, homes, land, vehicles and equipment across East Africa. Book approved stays and hires online. For everything else, enquire, arrange a viewing, or make an offer, all recorded here.',
     searchPlaceholder: 'Search stays, land, cars… (try “RAV4”)',
     search: 'Search',
     allCategories: 'All categories',
     browseCategories: 'Browse categories',
-    freshListings: 'Fresh listings in Mwanza',
+    freshListings: 'Fresh listings across East Africa',
     viewAll: 'View all',
     bookOnline: 'Book online',
     enquiryOnly: 'Enquiry only',
@@ -30,7 +30,7 @@ export const dict = {
     operations: 'Operations',
     sell: 'Sell / Rent out',
     howItWorks: 'How SpaceCadet works',
-    footerNote: 'Launching in Mwanza, Tanzania · Prices in TZS unless shown otherwise',
+    footerNote: 'Serving East Africa · Prices always show their currency and unit',
     sortBy: 'Sort by',
     sortRelevance: 'Most relevant',
     sortNewest: 'Newest first',
@@ -49,8 +49,8 @@ export const dict = {
     mapView: 'Map',
     clearFilters: 'Clear filters',
     noResults: 'No results match those filters',
-    noResultsHint: 'Try broadening the category or removing the price-unit filter — nightly and monthly prices are never mixed.',
-    publishedResults: (n: number, q?: string) => `${n} published result${n === 1 ? '' : 's'}${q ? ` for “${q}”` : ''} in Tanzania`,
+    noResultsHint: 'Try a different category, or remove the price unit filter. Nightly and monthly prices are kept separate.',
+    publishedResults: (n: number, q?: string) => `${n} published result${n === 1 ? '' : 's'}${q ? ` for “${q}”` : ''} across East Africa`,
     save: 'Save',
     saved: 'Saved',
     report: 'Report',
@@ -73,12 +73,12 @@ export const dict = {
     tagline: 'Tafuta. Kodi. Nunua. Uza.',
     heroTitle: 'Tafuta. Kodi. Nunua. Uza.',
     heroSub:
-      'SpaceCadet huwaunganisha watu wa Mwanza na malazi, nyumba, ardhi, magari na vifaa — ukodishaji unaoweza kuweka nafasi mtandaoni kwa watoa huduma walioidhinishwa, na maswali na ofa zilizorekodiwa kwa mengine.',
+      'Malazi, nyumba, ardhi, magari na vifaa Afrika Mashariki nzima. Weka nafasi mtandaoni kwa malazi na kukodisha vilivyoidhinishwa. Kwa mengine, uliza, pangilia kutembelewa, au toa ofa, yote yakirekodiwa hapa.',
     searchPlaceholder: 'Tafuta malazi, ardhi, magari… (jaribu “RAV4”)',
     search: 'Tafuta',
     allCategories: 'Vipengele vyote',
     browseCategories: 'Vinjari vipengele',
-    freshListings: 'Matangazo mapya Mwanza',
+    freshListings: 'Matangazo mapya Afrika Mashariki',
     viewAll: 'Ona yote',
     bookOnline: 'Weka nafasi mtandaoni',
     enquiryOnly: 'Maswali tu',
@@ -90,7 +90,7 @@ export const dict = {
     operations: 'Uendeshaji',
     sell: 'Uza / Kodisha',
     howItWorks: 'Jinsi SpaceCadet inavyofanya kazi',
-    footerNote: 'Inazinduliwa Mwanza, Tanzania · Bei kwa TZS isipokuwa imeonyeshwa vinginevyo',
+    footerNote: 'Inayohudumia Afrika Mashariki · Bei huonyesha sarafu na kipimo chake kila wakati',
     sortBy: 'Panga kwa',
     sortRelevance: 'Inayofaa zaidi',
     sortNewest: 'Mpya kwanza',
@@ -109,8 +109,8 @@ export const dict = {
     mapView: 'Ramani',
     clearFilters: 'Futa vichungi',
     noResults: 'Hakuna matokeo yanayolingana na vichungi hivyo',
-    noResultsHint: 'Jaribu kupanua kipengele au kuondoa kichungi cha kipimo cha bei — bei za usiku na za mwezi hazichanganywi kamwe.',
-    publishedResults: (n: number, q?: string) => `${n} matokeo yaliyochapishwa${q ? ` kwa “${q}”` : ''} Tanzania`,
+    noResultsHint: 'Jaribu kipengele kingine, au ondoa kichungi cha kipimo cha bei. Bei za usiku na za mwezi hutenganishwa.',
+    publishedResults: (n: number, q?: string) => `${n} matokeo yaliyochapishwa${q ? ` kwa “${q}”` : ''} Afrika Mashariki`,
     save: 'Hifadhi',
     saved: 'Imehifadhiwa',
     report: 'Ripoti',
@@ -141,6 +141,12 @@ export function getLocale(cookieHeader?: string | null): Locale {
   if (!cookieHeader) return 'en';
   const match = /(?:^|;\s*)sc-locale=(en|sw)(?:;|$)/.exec(cookieHeader);
   return match?.[1] === 'sw' ? 'sw' : 'en';
+}
+
+/** Client-side locale: reads the same sc-locale cookie the server uses. */
+export function getLocaleClient(): Locale {
+  if (typeof document === 'undefined') return 'en';
+  return getLocale(document.cookie);
 }
 
 /** Category labels per locale (taxonomy slugs stay stable — §18.1). */

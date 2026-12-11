@@ -1,146 +1,404 @@
 @import "tailwindcss";
 
 /**
- * SpaceCadet design tokens (Directive §3.1): one palette, one type scale,
- * one radius system — components must not invent parallel values.
+ * SpaceCadet design tokens — single source of truth for web colour, type,
+ * radius, shadow, spacing and motion. Components reference these tokens
+ * (Tailwind utilities from @theme, plus `--sc-*` variables) instead of
+ * inventing parallel values. Mirrored into Expo in apps/mobile/lib/theme.ts.
+ *
+ * Identity (Render-inspired reengineering directive): electric lime →
+ * bright green → emerald → deep forest green on white / near-black.
+ * Sharp 1px architectural borders, restrained radius, deliberate motion.
+ * The previous warm orange-to-red system is retired.
  */
 @theme {
-  --color-sc-navy: #0b2a4a;
-  --color-sc-navy-soft: #123a63;
-  --color-sc-teal: #0e7c7b;
-  --color-sc-teal-dark: #0a5e5d;
-  --color-sc-sand: #f6f1e7;
-  --color-sc-amber: #e8a33d;
-  --color-sc-ink: #14202e;
-  --color-sc-line: #e7e2d6;
-  --color-sc-muted: #64748b;
-  --radius-card: 0.9rem;
-  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Brand — lime → emerald → forest */
+  --color-sc-brand-lime: #c5f36b;
+  --color-sc-brand-lime-50: #f5fbe3;
+  --color-sc-brand-lime-100: #eaf8c3;
+  --color-sc-brand-lime-300: #77cf5b;
+  --color-sc-brand-bright: #77cf5b;
+  --color-sc-brand-emerald: #159b63;
+  --color-sc-brand-forest: #075c3b;
+  --color-sc-brand-forest-deep: #05402a;
+  --color-sc-brand-ink: #080d0a;
+  --color-sc-brand-primary: #075c3b;
+  --color-sc-brand-primary-hover: #05402a;
+
+  /* Neutrals — cool green-grey, light by default */
+  --color-sc-neutral-0: #ffffff;
+  --color-sc-neutral-25: #f8faf7;
+  --color-sc-neutral-50: #f4f7f4;
+  --color-sc-neutral-100: #eaf0ea;
+  --color-sc-neutral-200: #e5e9e5;
+  --color-sc-neutral-300: #d3dbd3;
+  --color-sc-neutral-400: #a7b3a8;
+  --color-sc-neutral-500: #626b64;
+  --color-sc-neutral-600: #4a534c;
+  --color-sc-neutral-700: #2f3831;
+  --color-sc-neutral-800: #1d2420;
+  --color-sc-neutral-900: #111512;
+
+  /* Semantic — functional states only, never brand decoration */
+  --color-sc-success: #12805c;
+  --color-sc-success-soft: #eaf6ee;
+  --color-sc-warning: #a96512;
+  --color-sc-warning-soft: #fff5e5;
+  --color-sc-danger: #c43d3d;
+  --color-sc-danger-soft: #fdeeee;
+  --color-sc-info: #14665a;
+  --color-sc-info-soft: #eaf4f0;
+
+  --font-sans: var(--font-inter), "Inter", ui-sans-system, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), "Plus Jakarta Sans", "Inter", ui-sans-system, sans-serif;
+
+  /* Sharp geometry — square or slightly rounded (2–10px); pills retired */
+  --radius-sc-xs: 2px;
+  --radius-sc-sm: 4px;
+  --radius-sc-md: 6px;
+  --radius-sc-lg: 8px;
+  --radius-sc-xl: 10px;
+
+  --shadow-sc-xs: 0 1px 2px rgba(17, 21, 18, 0.05);
+  --shadow-sc-sm: 0 3px 10px rgba(17, 21, 18, 0.06);
+  --shadow-sc-md: 0 8px 24px rgba(17, 21, 18, 0.10);
+  --shadow-sc-overlay: 0 16px 48px rgba(17, 21, 18, 0.16);
+}
+
+:root {
+  --sc-brand-gradient: linear-gradient(100deg, #c5f36b 0%, #77cf5b 38%, #159b63 72%, #075c3b 100%);
+  --sc-brand-gradient-text: linear-gradient(100deg, #159b63 0%, #075c3b 100%);
+  --sc-focus: #159b63;
+  --sc-page-max: 1440px;
+  /* Z-index scale — one shared ladder for every layer above page content,
+     lowest first: sticky bars, then header/bottom-nav chrome, then menus,
+     the mobile drawer, modal dialogs, and toasts on top. Components use
+     z-[var(--sc-z-...)] instead of ad-hoc numbers so stacking order (and
+     escapes like the portaled drawer) stay predictable. */
+  --sc-z-sticky: 30;
+  --sc-z-nav: 40;
+  --sc-z-header: 40;
+  --sc-z-menu: 60;
+  --sc-z-drawer: 70;
+  --sc-z-dialog: 80;
+  --sc-z-toast: 90;
+  /* Motion system: short, purposeful, ease-out; ≤~420ms settles. */
+  --sc-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --sc-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --sc-dur-fast: 140ms;
+  --sc-dur-base: 220ms;
+  --sc-dur-page: 320ms;
+  --sc-dur-slow: 420ms;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: #fbfaf7;
-  color: var(--color-sc-ink);
+  background: var(--color-sc-neutral-0);
+  color: var(--color-sc-neutral-900);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* Cards */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Brand gradient — selective: logo mark, hero accents, key highlights */
+.sc-gradient {
+  background: var(--sc-brand-gradient);
+}
+.sc-gradient-text {
+  background: var(--sc-brand-gradient-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ── Architectural grid primitives ─────────────────────────────────────
+   1px hairlines are part of the identity: section dividers, bento cells,
+   hero/footer dimension. Utilities stay composition-only (no layout). */
+.sc-hairline {
+  border-color: var(--color-sc-neutral-200);
+}
+.sc-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(17, 21, 18, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 21, 18, 0.055) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+.sc-grid-bg-dark {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+.sc-diagonal {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(17, 21, 18, 0.05) 0 1px,
+    transparent 1px 12px
+  );
+}
+.sc-diagonal-dark {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.06) 0 1px,
+    transparent 1px 12px
+  );
+}
+@keyframes sc-drift {
+  from { background-position: 0 0; }
+  to { background-position: 56px 56px; }
+}
+.sc-grid-drift {
+  animation: sc-drift 24s linear infinite;
+}
+
+/* Cards: flat, hairline border, ≤ shadow-xs by default. Hover lifts the
+   border + a whisper of lime — structure over elevation. */
 .sc-card {
-  background: #ffffff;
-  border: 1px solid var(--color-sc-line);
-  border-radius: var(--radius-card);
-  box-shadow: 0 1px 2px rgba(11, 42, 74, 0.05);
+  background: var(--color-sc-neutral-0);
+  border: 1px solid var(--color-sc-neutral-200);
+  border-radius: var(--radius-sc-lg);
 }
 .sc-card-hover {
-  transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+  transition:
+    box-shadow var(--sc-dur-base) var(--sc-ease-out),
+    transform var(--sc-dur-base) var(--sc-ease-out),
+    border-color var(--sc-dur-base) var(--sc-ease-out);
 }
 .sc-card-hover:hover {
-  border-color: var(--color-sc-teal);
-  box-shadow: 0 6px 18px rgba(11, 42, 74, 0.1);
-  transform: translateY(-1px);
+  border-color: var(--color-sc-neutral-300);
+  box-shadow: var(--shadow-sc-xs);
 }
 
-/* Forms — visible focus is non-negotiable (Directive §12) */
+/* Forms — labels above inputs, 48–52px touch height, visible focus */
 .sc-label {
   display: block;
   font-size: 0.875rem;
   font-weight: 600;
-  color: var(--color-sc-navy);
-  margin-bottom: 0.3rem;
+  color: var(--color-sc-neutral-800);
+  margin-bottom: 0.35rem;
 }
 .sc-input {
   width: 100%;
-  border: 1px solid #cfd6dd;
-  border-radius: 0.6rem;
-  padding: 0.55rem 0.75rem;
-  font-size: 0.95rem;
-  background: #ffffff;
-  min-height: 44px; /* touch target */
+  border: 1px solid var(--color-sc-neutral-200);
+  border-radius: var(--radius-sc-sm);
+  padding: 0.7rem 0.85rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  background: var(--color-sc-neutral-0);
+  color: var(--color-sc-neutral-900);
+  min-height: 48px;
+  transition: border-color var(--sc-dur-fast) var(--sc-ease-out), box-shadow var(--sc-dur-fast) var(--sc-ease-out);
+}
+.sc-input:hover:not(:focus-visible) {
+  border-color: var(--color-sc-neutral-300);
+}
+/* Reduced-hover register: inputs keep only the quiet neutral border
+   nudge; the green focus ring stays for keyboard users. */
+.sc-input::placeholder {
+  color: var(--color-sc-neutral-500);
 }
 .sc-input:focus-visible {
-  outline: 3px solid var(--color-sc-teal);
+  outline: 2px solid var(--sc-focus);
   outline-offset: 1px;
-  border-color: var(--color-sc-teal);
+  border-color: var(--sc-focus);
+  box-shadow: 0 0 0 4px rgba(21, 155, 99, 0.14);
 }
 .sc-hint {
   font-size: 0.8rem;
-  color: var(--color-sc-muted);
-  margin-top: 0.25rem;
+  line-height: 1.45;
+  color: var(--color-sc-neutral-500);
+  margin-top: 0.3rem;
 }
 
-/* Buttons */
+/* Buttons — sharp primary, hairline ghost; sharp corners by default */
 .sc-btn-primary {
-  background: var(--color-sc-teal);
+  background: var(--color-sc-brand-primary);
   color: #ffffff;
-  border-radius: 0.6rem;
-  padding: 0.65rem 1.15rem;
+  border-radius: var(--radius-sc-sm);
+  padding: 0.7rem 1.35rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid transparent;
+  transition: background var(--sc-dur-fast) var(--sc-ease-out), transform var(--sc-dur-fast) var(--sc-ease-out);
+  cursor: pointer;
+}
+.sc-btn-primary:hover:not(:disabled) { background: var(--color-sc-brand-primary-hover); }
+.sc-btn-primary:active:not(:disabled) { transform: scale(0.99); }
+.sc-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+.sc-btn-primary:focus-visible { outline: 2px solid var(--sc-focus); outline-offset: 2px; box-shadow: 0 0 0 4px rgba(21, 155, 99, 0.16); }
+
+/* Deprecated: name kept for existing call sites, but sharp by default now
+   (the fully-rounded shape is retired in favour of the sharp scale). */
+.sc-btn-pill {
+  border-radius: var(--radius-sc-sm);
+}
+
+.sc-btn-ghost {
+  border: 1px solid var(--color-sc-neutral-300);
+  background: var(--color-sc-neutral-0);
+  color: var(--color-sc-neutral-800);
+  border-radius: var(--radius-sc-sm);
+  padding: 0.65rem 1.1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  transition: border-color var(--sc-dur-fast) var(--sc-ease-out), background var(--sc-dur-fast) var(--sc-ease-out), color var(--sc-dur-fast) var(--sc-ease-out);
+  cursor: pointer;
+}
+.sc-btn-ghost:hover:not(:disabled) {
+  border-color: var(--color-sc-neutral-400);
+  background: var(--color-sc-neutral-50);
+}
+.sc-btn-ghost:disabled { opacity: 0.55; cursor: not-allowed; }
+.sc-btn-ghost:focus-visible { outline: 2px solid var(--sc-focus); outline-offset: 2px; box-shadow: 0 0 0 4px rgba(21, 155, 99, 0.14); }
+
+.sc-btn-danger {
+  border: 1px solid #e8b4b4;
+  background: var(--color-sc-neutral-0);
+  color: var(--color-sc-danger);
+  border-radius: var(--radius-sc-sm);
+  padding: 0.65rem 1.1rem;
   font-weight: 600;
   min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
-  transition: background 0.12s ease;
+  gap: 0.45rem;
+  cursor: pointer;
+  transition: background var(--sc-dur-fast) var(--sc-ease-out), border-color var(--sc-dur-fast) var(--sc-ease-out);
 }
-.sc-btn-primary:hover { background: var(--color-sc-teal-dark); }
-.sc-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
-.sc-btn-primary:focus-visible { outline: 3px solid var(--color-sc-navy); outline-offset: 2px; }
+.sc-btn-danger:hover:not(:disabled) { background: var(--color-sc-danger-soft); border-color: var(--color-sc-danger); }
+.sc-btn-danger:focus-visible { outline: 2px solid var(--color-sc-danger); outline-offset: 2px; }
 
-.sc-btn-ghost {
-  border: 1px solid #cfd6dd;
-  background: #ffffff;
-  border-radius: 0.6rem;
-  padding: 0.6rem 1rem;
-  font-weight: 600;
-  min-height: 44px;
+/* Squared icon button (favourite, share, gallery) */
+.sc-icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: var(--radius-sc-sm);
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  justify-content: center;
+  background: var(--color-sc-neutral-0);
+  border: 1px solid var(--color-sc-neutral-200);
+  color: var(--color-sc-neutral-800);
+  box-shadow: var(--shadow-sc-xs);
+  cursor: pointer;
+  transition:
+    transform var(--sc-dur-fast) var(--sc-ease-out),
+    background var(--sc-dur-fast) var(--sc-ease-out),
+    box-shadow var(--sc-dur-fast) var(--sc-ease-out),
+    border-color var(--sc-dur-fast) var(--sc-ease-out);
 }
-.sc-btn-ghost:hover { border-color: var(--color-sc-teal); color: var(--color-sc-teal-dark); }
-.sc-btn-ghost:focus-visible { outline: 3px solid var(--color-sc-teal); outline-offset: 1px; }
+.sc-icon-btn:hover { border-color: var(--color-sc-neutral-300); }
+.sc-icon-btn:active:not(:disabled) { transform: none; }
+.sc-icon-btn:focus-visible { outline: 2px solid var(--sc-focus); outline-offset: 2px; }
+.sc-icon-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 
-/* Badges & chips */
+/* Badges & chips — status always has a text label, never colour alone.
+   Sharp corners everywhere; meaning is carried by text + colour. */
 .sc-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  border-radius: 999px;
-  padding: 0.2rem 0.65rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-.sc-badge-book { background: var(--color-sc-teal); color: #fff; }
-.sc-badge-offer { background: var(--color-sc-amber); color: var(--color-sc-navy); }
-.sc-badge-enquiry { background: #e2e8f0; color: #334155; }
-.sc-badge-status { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
-
-.sc-chip {
-  border: 1px solid var(--color-sc-teal);
-  color: var(--color-sc-teal-dark);
-  border-radius: 999px;
-  padding: 0.35rem 0.8rem;
-  font-size: 0.85rem;
+  border-radius: var(--radius-sc-xs);
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  min-height: 36px;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.sc-badge-book { background: var(--color-sc-brand-primary); color: #ffffff; }
+.sc-badge-offer { background: var(--color-sc-brand-lime-100); color: #075c3b; border: 1px solid var(--color-sc-brand-lime-300); }
+.sc-badge-enquiry { background: var(--color-sc-neutral-100); color: var(--color-sc-neutral-700); border: 1px solid var(--color-sc-neutral-200); }
+.sc-badge-status { background: var(--color-sc-neutral-50); color: var(--color-sc-neutral-700); border: 1px solid var(--color-sc-neutral-200); }
+.sc-badge-success { background: var(--color-sc-success-soft); color: #0c5c3e; border: 1px solid #bfe3d3; }
+.sc-badge-warning { background: var(--color-sc-warning-soft); color: #7c4a08; border: 1px solid #f0d9a8; }
+.sc-badge-danger { background: var(--color-sc-danger-soft); color: #8f2b2b; border: 1px solid #f3c2c2; }
+.sc-badge-info { background: var(--color-sc-info-soft); color: #14665a; border: 1px solid #c9dfef; }
+
+/* Filter / category chips — sharp corners, like the rest of the system */
+.sc-chip {
+  border: 1px solid var(--color-sc-neutral-300);
+  background: var(--color-sc-neutral-0);
+  color: var(--color-sc-neutral-800);
+  border-radius: var(--radius-sc-sm);
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
+  gap: 0.4rem;
+  transition: background var(--sc-dur-fast) var(--sc-ease-out), border-color var(--sc-dur-fast) var(--sc-ease-out), color var(--sc-dur-fast) var(--sc-ease-out);
+  cursor: pointer;
 }
-.sc-chip[aria-pressed="true"] { background: var(--color-sc-teal); color: #fff; }
-.sc-chip:focus-visible { outline: 3px solid var(--color-sc-navy); outline-offset: 1px; }
+.sc-chip:hover { border-color: var(--color-sc-neutral-400); }
+.sc-chip[aria-pressed="true"], .sc-chip-active {
+  background: var(--color-sc-neutral-900);
+  border-color: var(--color-sc-neutral-900);
+  color: #ffffff;
+}
+.sc-chip:focus-visible { outline: 2px solid var(--sc-focus); outline-offset: 2px; }
 
-/* Skeleton shimmer (Directive §15 loading states) */
+/* Segmented group (list/map toggle, language) — sharp outer + inner radii */
+.sc-segment {
+  display: inline-flex;
+  background: var(--color-sc-neutral-100);
+  border: 1px solid var(--color-sc-neutral-200);
+  border-radius: var(--radius-sc-sm);
+  padding: 3px;
+  gap: 2px;
+}
+.sc-segment > a, .sc-segment > button {
+  border-radius: var(--radius-sc-xs);
+  padding: 0.4rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-sc-neutral-600);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+}
+.sc-segment > a[aria-pressed="true"], .sc-segment > button[aria-pressed="true"],
+.sc-segment > a[aria-current="page"] {
+  background: var(--color-sc-neutral-0);
+  color: var(--color-sc-neutral-900);
+  box-shadow: var(--shadow-sc-xs);
+}
+.sc-segment > a:focus-visible, .sc-segment > button:focus-visible {
+  outline: 2px solid var(--sc-focus);
+  outline-offset: 1px;
+}
+
+/* Skeleton shimmer */
 @keyframes sc-shimmer {
   0% { background-position: -400px 0; }
   100% { background-position: 400px 0; }
 }
 .sc-skeleton {
-  background: linear-gradient(90deg, #ece7da 25%, #f6f1e7 50%, #ece7da 75%);
+  background: linear-gradient(90deg, var(--color-sc-neutral-100) 25%, var(--color-sc-neutral-50) 50%, var(--color-sc-neutral-100) 75%);
   background-size: 800px 100%;
   animation: sc-shimmer 1.4s infinite linear;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sc-xs);
 }
 
 /* Toasts */
@@ -150,8 +408,177 @@ body {
 }
 .sc-toast { animation: sc-toast-in 0.18s ease-out; }
 
-/* Respect reduced motion (Directive §12) */
+/* ── Motion system ─────────────────────────────────────────────────────
+   Gentle fade/rise entrances, perspective-tilted card reveals, anchored
+   menu pops, dialog scales, form-step cross-fades. Delays step in ≤60ms
+   increments and everything resolves within ~420ms. */
+@keyframes sc-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sc-page-in {
+  animation: sc-rise var(--sc-dur-page) var(--sc-ease-out) both;
+}
+.sc-stagger > * {
+  animation: sc-rise 360ms var(--sc-ease-out) both;
+}
+.sc-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.sc-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.sc-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.sc-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.sc-stagger > *:nth-child(6) { animation-delay: 200ms; }
+.sc-stagger > *:nth-child(n + 7) { animation-delay: 240ms; }
+
+@keyframes sc-reveal {
+  from { opacity: 0; transform: perspective(900px) translateY(14px) rotateX(3deg); }
+  to { opacity: 1; transform: perspective(900px) translateY(0) rotateX(0deg); }
+}
+.sc-reveal {
+  animation: sc-reveal var(--sc-dur-slow) var(--sc-ease-out) both;
+}
+
+@keyframes sc-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.sc-menu-in {
+  animation: sc-menu-in var(--sc-dur-fast) var(--sc-ease-out);
+  transform-origin: top right;
+}
+
+@keyframes sc-dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.sc-dialog-in {
+  animation: sc-dialog-in var(--sc-dur-base) var(--sc-ease-out) both;
+}
+
+@keyframes sc-step-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.sc-step-in {
+  animation: sc-step-in var(--sc-dur-base) var(--sc-ease-out) both;
+}
+
+@keyframes sc-drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.sc-drawer-in {
+  animation: sc-drawer-in var(--sc-dur-page) var(--sc-ease-out) both;
+}
+
+@keyframes sc-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.sc-fade-in {
+  animation: sc-fade-in var(--sc-dur-base) var(--sc-ease-out) both;
+}
+
+/* Pressed feedback for primary actions (no layout shift) */
+.sc-btn-primary:active:not(:disabled),
+.sc-btn-ghost:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Image treatment: listing photos cross-fade on change */
+@keyframes sc-img-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.sc-img-in { animation: sc-img-in var(--sc-dur-base) var(--sc-ease-out) both; }
+
+/* Box grid (Render register): real square cells holding small cubes that
+   rotate on every axis in place on hover. Position is fixed — rotation
+   alone is the feedback, so nothing reflows. The cube faces are hairline
+   wireframes; a faint lime wash only appears under the pointer. */
+.sc-box-cell {
+  transition:
+    border-color var(--sc-dur-base) var(--sc-ease-out),
+    background-color var(--sc-dur-base) var(--sc-ease-out);
+}
+.sc-box-cell:hover {
+  border-color: var(--color-sc-brand-emerald);
+  background: var(--color-sc-brand-lime-50);
+}
+.sc-box-cube {
+  opacity: 0;
+  transition: opacity var(--sc-dur-base) var(--sc-ease-out);
+  transform: rotateX(var(--sc-box-tilt, 24deg)) rotateY(var(--sc-box-rot-y, 32deg)) rotateZ(12deg);
+}
+.sc-box-cell:hover .sc-box-cube {
+  opacity: 1;
+}
+.sc-box-face {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(21, 155, 99, 0.65);
+  background: rgba(197, 243, 107, 0.08);
+  backface-visibility: visible;
+}
+.sc-box-face[data-face='front'] { transform: translateZ(var(--sc-box-half, 17px)); }
+.sc-box-face[data-face='back'] { transform: rotateY(180deg) translateZ(var(--sc-box-half, 17px)); }
+.sc-box-face[data-face='right'] { transform: rotateY(90deg) translateZ(var(--sc-box-half, 17px)); }
+.sc-box-face[data-face='left'] { transform: rotateY(-90deg) translateZ(var(--sc-box-half, 17px)); }
+.sc-box-face[data-face='top'] { transform: rotateX(90deg) translateZ(var(--sc-box-half, 17px)); }
+.sc-box-face[data-face='bottom'] { transform: rotateX(-90deg) translateZ(var(--sc-box-half, 17px)); }
+@keyframes sc-box-spin {
+  from { transform: rotateX(-20deg) rotateY(0deg) rotateZ(8deg); }
+  25% { transform: rotateX(70deg) rotateY(90deg) rotateZ(-14deg); }
+  50% { transform: rotateX(160deg) rotateY(180deg) rotateZ(8deg); }
+  75% { transform: rotateX(250deg) rotateY(270deg) rotateZ(-14deg); }
+  to { transform: rotateX(340deg) rotateY(360deg) rotateZ(8deg); }
+}
+.sc-box-cell:hover .sc-box-cube {
+  animation: sc-box-spin 6s linear infinite;
+}
+.sc-box-cell:hover .sc-box-face {
+  border-color: rgba(21, 155, 99, 0.85);
+}
+
+/* Hero geometry: slow cuboids rotating in 3D space */
+@keyframes sc-hero-spin {
+  from { transform: rotateX(-24deg) rotateY(0deg); }
+  to { transform: rotateX(-24deg) rotateY(360deg); }
+}
+@keyframes sc-hero-spin-rev {
+  from { transform: rotateX(-32deg) rotateY(360deg); }
+  to { transform: rotateX(-32deg) rotateY(0deg); }
+}
+@keyframes sc-hero-bob {
+  0%, 100% { transform: translateY(-6px); }
+  50% { transform: translateY(6px); }
+}
+@keyframes sc-hero-glow {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.9; }
+}
+.sc-hero-spin { animation: sc-hero-spin 46s linear infinite; }
+.sc-hero-spin-rev { animation: sc-hero-spin-rev 64s linear infinite; }
+.sc-hero-bob { animation: sc-hero-bob 7s ease-in-out infinite; }
+.sc-hero-glow { animation: sc-hero-glow 9s ease-in-out infinite; }
+
+/* Horizontal scrollers (category nav, thumbnails) — hide scrollbar, keep scroll affordance */
+.sc-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sc-no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  .sc-card-hover, .sc-toast { animation: none; transition: none; }
+  html { scroll-behavior: auto; }
+  .sc-card-hover, .sc-toast, .sc-input, .sc-btn-primary, .sc-btn-ghost, .sc-chip, .sc-icon-btn,
+  .sc-page-in, .sc-stagger > *, .sc-menu-in, .sc-step-in, .sc-img-in,
+  .sc-reveal, .sc-dialog-in, .sc-drawer-in, .sc-fade-in,
+  .sc-hero-spin, .sc-hero-spin-rev, .sc-hero-bob, .sc-hero-glow, .sc-grid-drift,
+  .sc-box-cube, .sc-box-cell:hover .sc-box-cube {
+    animation: none !important;
+    transition: none !important;
+  }
+  .sc-card-hover:hover, .sc-icon-btn:hover { transform: none; }
   .sc-skeleton { animation: none; }
 }

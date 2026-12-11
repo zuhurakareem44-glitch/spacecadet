@@ -155,8 +155,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      {/* No flex-wrap: the Map/List segment stays pinned top-right on
+          mobile instead of dropping below the title. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="font-display text-3xl font-bold tracking-tight text-sc-neutral-900">
             {cat ? (categoryLabels[locale][cat] ?? cat) : sw ? 'Gundua SpaceCadet' : 'Explore SpaceCadet'}
           </h1>
@@ -166,13 +168,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               : t.publishedResults(total, params.q)}
           </p>
         </div>
-        <div className="sc-segment" role="group" aria-label={sw ? 'Mwonekano' : 'View mode'}>
+        <div className="sc-segment ml-auto shrink-0" role="group" aria-label={sw ? 'Mwonekano' : 'View mode'}>
           <Link href={withParams({ view: 'list' })} aria-pressed={view !== 'map'}>{t.listView}</Link>
           <Link href={withParams({ view: 'map' })} aria-pressed={view === 'map'}>{t.mapView}</Link>
         </div>
       </div>
 
-      {/* Category pills */}
+      {/* Category chips (.sc-chip — sharp via the design token) */}
       <div className="sc-no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="group" aria-label={t.category}>
         <Link href={withParams({ category: undefined })} aria-pressed={!cat} className={`sc-chip shrink-0 ${!cat ? 'sc-chip-active' : ''}`}>
           {t.allCategories}
@@ -191,7 +193,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             <Link
               key={f.label}
               href={f.href}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-sc-brand-lime-300 bg-sc-brand-lime-50 py-1.5 pl-3.5 pr-2.5 text-sm font-medium text-sc-neutral-800 transition-colors focus-visible:outline-2 focus-visible:outline-sc-brand-emerald"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-[4px] border border-sc-brand-lime-300 bg-sc-brand-lime-50 py-1.5 pl-3.5 pr-2.5 text-sm font-medium text-sc-neutral-800 transition-colors focus-visible:outline-2 focus-visible:outline-sc-brand-emerald"
               aria-label={`${sw ? 'Ondoa kichungi' : 'Remove filter'}: ${f.label}`}
             >
               {f.label}

@@ -1,22 +1,20 @@
 /**
- * Sign-in (SPEC §6.1 ID-001, §18.6). Token stored in SecureStore.
- * Production IdP (ADR-002) plugs in behind the same session shape.
+ * Sign-in — focused full-screen flow (no bottom navigation shown).
+ * Token stored in SecureStore. Production IdP (ADR-002) plugs in behind
+ * the same session shape. Native inputs with 48dp height; keyboard
+ * avoids the submit button via KeyboardAvoidingView.
  */
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { mobileApi, saveSession } from '../lib/api';
-
-const DEMO = [
-  { email: 'zuhura@spacecadet.example', label: 'Customer (Zuhura)' },
-  { email: 'seller@spacecadet.example', label: 'Demo seller' },
-  { email: 'admin@spacecadet.example', label: 'Platform admin' },
-];
+import { colors, neutral, radius, semantic, spacing } from '../lib/theme';
+import { IconAlert } from '../lib/icons';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const [email, setEmail] = useState('zuhura@spacecadet.example');
-  const [password, setPassword] = useState('demo-password-123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,43 +33,92 @@ export default function LoginScreen() {
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Sign in to SpaceCadet</Text>
-      <Text style={styles.sub}>One account for renting, buying and selling. Browsing stays public.</Text>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={styles.title}>Sign in to SpaceCadet</Text>
+        <Text style={styles.sub}>One account for renting, buying and selling. Browsing stays public.</Text>
 
-      <Text style={styles.label}>Email</Text>
-      <TextInput style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" accessibilityLabel="Email" />
-      <Text style={styles.label}>Password</Text>
-      <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry accessibilityLabel="Password" />
+        <Text style={styles.label}>Email</Text>
+        <TextInput
+          style={styles.input}
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          accessibilityLabel="Email"
+          placeholder="you@example.com"
+          placeholderTextColor={neutral[500]}
+        />
+        <Text style={styles.label}>Password</Text>
+        <TextInput
+          style={styles.input}
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          accessibilityLabel="Password"
+          placeholder="Your password"
+          placeholderTextColor={neutral[500]}
+        />
 
-      {error ? <Text style={styles.error} role="alert">{error}</Text> : null}
+        {error ? (
+          <View style={styles.errorBox} accessibilityLiveRegion="assertive">
+            <IconAlert size={17} color={semantic.danger} />
+            <Text style={styles.error}>{error}</Text>
+          </View>
+        ) : null}
 
-      <Pressable style={styles.primary} onPress={submit} disabled={busy} accessibilityRole="button">
-        <Text style={styles.primaryText}>{busy ? 'Signing in…' : 'Sign in'}</Text>
-      </Pressable>
-
-      <View style={styles.demoBox}>
-        <Text style={styles.demoTitle}>Demo accounts (password: demo-password-123)</Text>
-        {DEMO.map((a) => (
-          <Pressable key={a.email} onPress={() => setEmail(a.email)} accessibilityRole="button">
-            <Text style={styles.demoLink}>{a.label} — {a.email}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
+        <Pressable
+          style={({ pressed }) => [styles.primary, pressed ? styles.primaryPressed : null, busy ? styles.primaryDisabled : null]}
+          onPress={submit}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy, busy }}
+        >
+          <Text style={styles.primaryText}>{busy ? 'Signing in…' : 'Sign in'}</Text>
+        </Pressable>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fbfaf7', padding: 20 },
-  title: { fontSize: 24, fontWeight: '800', color: '#0b2a4a' },
-  sub: { color: '#64748b', marginTop: 6, marginBottom: 18 },
-  label: { fontWeight: '700', marginTop: 12, marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: '#cfd6dd', borderRadius: 10, padding: 12, backgroundColor: '#ffffff', fontSize: 16 },
-  primary: { backgroundColor: '#0e7c7b', borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 20 },
-  primaryText: { color: '#ffffff', fontWeight: '700', fontSize: 16 },
-  error: { color: '#b91c1c', marginTop: 12, fontWeight: '600' },
-  demoBox: { backgroundColor: '#f6f1e7', borderRadius: 12, padding: 14, marginTop: 24 },
-  demoTitle: { fontWeight: '700', color: '#0b2a4a' },
-  demoLink: { color: '#0e7c7b', marginTop: 8, fontWeight: '600' },
+  container: { flex: 1, backgroundColor: colors.page },
+  content: { padding: spacing.xl, paddingBottom: spacing['4xl'] },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '800', color: colors.text },
+  sub: { color: colors.textSecondary, marginTop: spacing.sm, marginBottom: spacing.xl, fontSize: 15, lineHeight: 21 },
+  label: { fontWeight: '600', fontSize: 13, color: neutral[800], marginTop: spacing.md, marginBottom: spacing.xs },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    backgroundColor: colors.surface,
+    fontSize: 16,
+    color: colors.text,
+    minHeight: 52,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: semantic.dangerSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  error: { flex: 1, color: semantic.danger, fontWeight: '600', lineHeight: 20 },
+  primary: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.sm,
+    minHeight: 52,
+    justifyContent: 'center',
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: spacing.xl,
+  },
+  primaryPressed: { backgroundColor: colors.primaryHover },
+  primaryDisabled: { opacity: 0.6 },
+  primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
 });

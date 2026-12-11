@@ -1,16 +1,35 @@
 'use client';
 
 /**
- * Operations workspace (SPEC §18.5, OPS-001…010): moderation queue, payments
- * & ledger visibility, verification queue, audit trail. Every API call is
- * staff-permission gated server-side; this UI only renders what the caller
- * is authorized to see. No impersonation (OPS-010).
+ * Operations workspace: denser than the customer workspace but the same
+ * brand language. Moderation queue, payments & ledger, verification
+ * queue, audit trail. Every API call is staff-permission gated
+ * server-side; this UI only renders what the caller is authorized to see.
+ * Status badges always carry text, never colour alone. Destructive
+ * actions are visually separated and require confirmation.
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, formatPrice } from '../../lib/api';
 import { getSessionUser, getToken, isOpsUser } from '../../lib/session';
 import { toast, Toaster } from '../../components/Toast';
+import { IconAlert, IconSettings } from '../../components/icons';
+
+function statusBadgeClass(status: string): string {
+  const s = status.toLowerCase();
+  if (s.includes('publish') || s.includes('confirm') || s.includes('complete') || s.includes('paid') || s.includes('dismiss')) return 'sc-badge-success';
+  if (s.includes('pending') || s.includes('review') || s.includes('hold') || s.includes('processing')) return 'sc-badge-warning';
+  if (s.includes('reject') || s.includes('fail') || s.includes('hide') || s.includes('moderation')) return 'sc-badge-danger';
+  return 'sc-badge-status';
+}
+
+function SectionHeading({ id, children }: { id: string; children: React.ReactNode }) {
+  return (
+    <h2 id={id} className="border-b border-sc-neutral-200 pb-2.5 font-display text-lg font-bold tracking-tight text-sc-neutral-900">
+      {children}
+    </h2>
+  );
+}
 
 export default function OpsPage() {
   const router = useRouter();
@@ -20,8 +39,10 @@ export default function OpsPage() {
   const [journal, setJournal] = useState<Array<{ id: string; memo: string; lines: Array<{ side: string; amountMinor: string; currency: string }> }>>([]);
   const [audit, setAudit] = useState<Record<string, unknown>[]>([]);
   const [reports, setReports] = useState<Awaited<ReturnType<typeof api.opsReports>>>([]);
+  const [sellerApps, setSellerApps] = useState<Awaited<ReturnType<typeof api.sellerApplications>>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmHideId, setConfirmHideId] = useState<string | null>(null);
   const user = getSessionUser();
   const opsAllowed = isOpsUser(user);
 
@@ -37,13 +58,14 @@ export default function OpsPage() {
     }
     (async () => {
       try {
-        const [l, v, p, j, a, r] = await Promise.all([
+        const [l, v, p, j, a, r, s] = await Promise.all([
           api.opsListings(token).catch(() => []),
           api.opsVerification(token).catch(() => []),
           api.opsPayments(token).catch(() => []),
           api.opsJournal(token).catch(() => []),
           api.opsAudit(token).catch(() => ({ items: [] })),
           api.opsReports(token).catch(() => []),
+          api.sellerApplications(token).catch(() => []),
         ]);
         setListings(l);
         setVerification(v);
@@ -51,6 +73,7 @@ export default function OpsPage() {
         setJournal(j);
         setAudit(a.items ?? []);
         setReports(r);
+        setSellerApps(s);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load operations data');
       } finally {
@@ -65,9 +88,22 @@ export default function OpsPage() {
     try {
       await api.moderationHold(token, listingId, 'ops_review');
       setListings((prev) => prev.map((l) => (l['id'] === listingId ? { ...l, status: 'moderation_hold' } : l)));
+      setConfirmHideId(null);
       toast('success', 'Listing hidden (history preserved).');
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'Could not hide listing');
+    }
+  }
+
+  async function decideSeller(userId: string, decision: 'approved' | 'rejected') {
+    const token = getToken();
+    if (!token) return;
+    try {
+      await api.sellerApplicationDecision(token, userId, decision);
+      setSellerApps((prev) => prev.map((s) => (s.userId === userId ? { ...s, status: decision } : s)));
+      toast('success', `Seller application ${decision}.`);
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not record decision');
     }
   }
 
@@ -86,44 +122,105 @@ export default function OpsPage() {
   if (!user) return null;
   if (!opsAllowed) {
     return (
-      <div className="sc-card border-red-200 bg-red-50 p-5" role="alert">
-        <p className="font-semibold text-red-800">Operations access requires a staff role.</p>
-        <p className="text-sm text-red-700">Sign in with the demo admin account (admin@spacecadet.example) to use this workspace.</p>
+      <div className="border border-sc-danger/30 bg-sc-danger-soft px-5 py-4" role="alert">
+        <p className="flex items-center gap-2 font-semibold text-sc-danger">
+          <IconAlert size={18} aria-hidden="true" />
+          Operations access requires a staff role.
+        </p>
+        <p className="mt-1 pl-7 text-sm text-sc-danger/90">Sign in with an operations administrator account to use this workspace.</p>
       </div>
     );
   }
-  if (loading) return <p className="text-slate-600">Loading operations queue…</p>;
+  if (loading) {
+    return (
+      <div className="space-y-3" aria-busy="true">
+        <p className="text-sc-neutral-600">Loading operations queue…</p>
+        <div className="sc-skeleton h-16 w-full" />
+        <div className="sc-skeleton h-16 w-full" />
+        <div className="sc-skeleton h-16 w-2/3" />
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <Toaster />
       <div>
-        <h1 className="text-2xl font-bold text-[#0b2a4a]">SpaceCadet Operations</h1>
-        <p className="text-sm text-slate-600">
+        <p className="flex items-center gap-2 text-sm font-semibold text-sc-brand-forest">
+          <IconSettings size={16} aria-hidden="true" />
+          Staff workspace
+        </p>
+        <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-sc-neutral-900">SpaceCadet Operations</h1>
+        <p className="mt-1.5 text-[15px] text-sc-neutral-600">
           Moderation, finance and trust queues · signed in as {user.email} · every action audited (OPS-008)
         </p>
       </div>
 
-      {error ? <p className="sc-card border-red-200 bg-red-50 p-4 text-red-800" role="alert">{error}</p> : null}
+      {error ? (
+        <p className="flex items-start gap-2 border border-sc-danger/30 bg-sc-danger-soft px-4 py-3 text-sm leading-relaxed text-sc-danger" role="alert">
+          <IconAlert size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </p>
+      ) : null}
 
-      <section aria-labelledby="reports-heading">
-        <h2 id="reports-heading" className="font-semibold text-[#0b2a4a]">Reports &amp; complaints queue</h2>
-        {reports.length === 0 ? (
-          <p className="sc-card mt-3 p-4 text-slate-700">No open reports.</p>
+      <section aria-labelledby="sellers-heading">
+        <SectionHeading id="sellers-heading">Seller applications</SectionHeading>
+        {sellerApps.length === 0 ? (
+          <p className="sc-card mt-3 px-5 py-5 text-[15px] text-sc-neutral-600">
+            No seller applications yet. New seller signups appear here for approval before they can publish listings.
+          </p>
         ) : (
-          <ul className="mt-3 space-y-2">
-            {reports.map((r) => (
-              <li key={r.id} className="sc-card flex flex-wrap items-center gap-3 p-3">
+          <ul className="mt-3 space-y-2.5">
+            {sellerApps.map((app) => (
+              <li key={app.userId} className="sc-card flex flex-wrap items-center gap-3 p-4">
                 <div className="min-w-52 flex-1">
-                  <p className="font-medium">{r.reason}</p>
-                  <p className="text-sm text-slate-600">
-                    {r.details ?? '—'} · <span className="capitalize">{r.status.replace(/_/g, ' ')}</span> · {new Date(r.createdAt).toLocaleString()}
+                  <p className="font-semibold text-sc-neutral-900">
+                    {app.businessName ?? app.displayName}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sc-neutral-600">
+                    <span className={`sc-badge ${statusBadgeClass(app.status)} capitalize`}>
+                      {app.status.replace(/_/g, ' ')}
+                    </span>
+                    <span>{app.displayName}</span>
+                    <span className="break-all text-sc-neutral-400">{app.email}</span>
                   </p>
                 </div>
-                <div className="flex gap-2">
-                  <button type="button" className="sc-btn-ghost !min-h-9 text-sm" onClick={() => void actOnReport(r.id, 'reviewing')}>Reviewing</button>
-                  <button type="button" className="sc-btn-ghost !min-h-9 text-sm" onClick={() => void actOnReport(r.id, 'dismiss')}>Dismiss</button>
-                  <button type="button" className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50" onClick={() => void actOnReport(r.id, 'hide_listing')}>Hide listing</button>
+                {app.status === 'pending' ? (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="sc-btn-primary !min-h-11 !px-4 text-sm" onClick={() => void decideSeller(app.userId, 'approved')}>
+                      Approve seller
+                    </button>
+                    <button type="button" className="sc-btn-danger !min-h-11 !px-4 text-sm" onClick={() => void decideSeller(app.userId, 'rejected')}>
+                      Reject
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="reports-heading">
+        <SectionHeading id="reports-heading">Reports &amp; complaints queue</SectionHeading>
+        {reports.length === 0 ? (
+          <p className="sc-card mt-3 px-5 py-5 text-[15px] text-sc-neutral-600">No open reports.</p>
+        ) : (
+          <ul className="mt-3 space-y-2.5">
+            {reports.map((r) => (
+              <li key={r.id} className="sc-card flex flex-wrap items-center gap-3 p-4">
+                <div className="min-w-52 flex-1">
+                  <p className="font-semibold text-sc-neutral-900">{r.reason}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sc-neutral-600">
+                    <span className={`sc-badge ${statusBadgeClass(r.status)} capitalize`}>{r.status.replace(/_/g, ' ')}</span>
+                    <span>{r.details ?? '—'}</span>
+                    <span className="text-sc-neutral-400">{new Date(r.createdAt).toLocaleString()}</span>
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="sc-btn-ghost !min-h-11 !px-4 text-sm" onClick={() => void actOnReport(r.id, 'reviewing')}>Reviewing</button>
+                  <button type="button" className="sc-btn-ghost !min-h-11 !px-4 text-sm" onClick={() => void actOnReport(r.id, 'dismiss')}>Dismiss</button>
+                  <button type="button" className="sc-btn-danger !min-h-11 !px-4 text-sm" onClick={() => void actOnReport(r.id, 'hide_listing')}>Hide listing</button>
                 </div>
               </li>
             ))}
@@ -132,21 +229,38 @@ export default function OpsPage() {
       </section>
 
       <section aria-labelledby="mod-heading">
-        <h2 id="mod-heading" className="font-semibold text-[#0b2a4a]">Listing moderation queue</h2>
+        <SectionHeading id="mod-heading">Listing moderation queue</SectionHeading>
         {listings.length === 0 ? (
-          <p className="sc-card mt-3 p-4 text-slate-700">No listings returned for your permissions.</p>
+          <p className="sc-card mt-3 px-5 py-5 text-[15px] text-sc-neutral-600">No listings returned for your permissions.</p>
         ) : (
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 space-y-2.5">
             {listings.map((l, i) => (
-              <li key={String(l['id'] ?? i)} className="sc-card flex flex-wrap items-center gap-3 p-3">
-                <div>
-                  <p className="font-medium">{String(l['title'] ?? l['categorySlug'] ?? 'Listing')}</p>
-                  <p className="text-sm capitalize text-slate-600">{String(l['status']).replace(/_/g, ' ')} · {String(l['categorySlug'])}</p>
+              <li key={String(l['id'] ?? i)} className="sc-card flex flex-wrap items-center gap-3 p-4">
+                <div className="min-w-52 flex-1">
+                  <p className="font-semibold text-sc-neutral-900">{String(l['title'] ?? l['categorySlug'] ?? 'Listing')}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sc-neutral-600">
+                    <span className={`sc-badge ${statusBadgeClass(String(l['status']))} capitalize`}>
+                      {String(l['status']).replace(/_/g, ' ')}
+                    </span>
+                    <span className="capitalize">{String(l['categorySlug'])}</span>
+                  </p>
                 </div>
                 {String(l['status']) === 'published' ? (
-                  <button type="button" className="ml-auto rounded-md border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50" onClick={() => holdListing(String(l['id']))}>
-                    Hide listing
-                  </button>
+                  confirmHideId === String(l['id']) ? (
+                    <div className="flex flex-wrap items-center gap-2" role="alertdialog" aria-label="Confirm hiding this listing">
+                      <span className="text-sm font-medium text-sc-neutral-700">Hide this listing?</span>
+                      <button type="button" className="sc-btn-danger !min-h-11 !px-4 text-sm" onClick={() => void holdListing(String(l['id']))}>
+                        Yes, hide it
+                      </button>
+                      <button type="button" className="sc-btn-ghost !min-h-11 !px-4 text-sm" onClick={() => setConfirmHideId(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="sc-btn-danger !min-h-11 !px-4 text-sm" onClick={() => setConfirmHideId(String(l['id']))}>
+                      Hide listing
+                    </button>
+                  )
                 ) : null}
               </li>
             ))}
@@ -155,33 +269,36 @@ export default function OpsPage() {
       </section>
 
       <section aria-labelledby="pay-heading">
-        <h2 id="pay-heading" className="font-semibold text-[#0b2a4a]">Payments & ledger (sandbox)</h2>
+        <SectionHeading id="pay-heading">Payments &amp; ledger (sandbox)</SectionHeading>
         <div className="mt-3 grid gap-4 lg:grid-cols-2">
-          <div className="sc-card p-4">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Payment intents</h3>
+          <div className="sc-card p-5">
+            <h3 className="text-sm font-semibold text-sc-neutral-800">Payment intents</h3>
             {payments.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-600">No intents yet — captures post balanced journal entries here.</p>
+              <p className="mt-2 text-sm text-sc-neutral-600">No intents yet. Captures post balanced journal entries here.</p>
             ) : (
-              <ul className="mt-2 space-y-1 text-sm">
+              <ul className="mt-2.5 space-y-1.5 text-sm">
                 {payments.map((p) => (
-                  <li key={p.id} className="flex justify-between">
-                    <span>#{p.id.slice(0, 8)} · {p.status}</span>
-                    <span className="font-semibold">{formatPrice(p.amountMinor, p.currency as never, 'total')}</span>
+                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-sc-neutral-100 py-1.5 last:border-0">
+                    <span className="flex items-center gap-2">
+                      <span className="text-sc-neutral-400">#{p.id.slice(0, 8)}</span>
+                      <span className={`sc-badge ${statusBadgeClass(p.status)}`}>{p.status}</span>
+                    </span>
+                    <span className="tnum font-semibold text-sc-neutral-900">{formatPrice(p.amountMinor, p.currency as never, 'total')}</span>
                   </li>
                 ))}
               </ul>
             )}
           </div>
-          <div className="sc-card p-4">
-            <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Journal entries</h3>
+          <div className="sc-card p-5">
+            <h3 className="text-sm font-semibold text-sc-neutral-800">Journal entries</h3>
             {journal.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-600">No entries yet.</p>
+              <p className="mt-2 text-sm text-sc-neutral-600">No entries yet.</p>
             ) : (
-              <ul className="mt-2 space-y-2 text-sm">
+              <ul className="mt-2.5 space-y-2.5 text-sm">
                 {journal.slice(0, 6).map((e) => (
-                  <li key={e.id}>
-                    <p className="font-medium">{e.memo}</p>
-                    <p className="text-slate-600">
+                  <li key={e.id} className="border-b border-sc-neutral-100 pb-2.5 last:border-0 last:pb-0">
+                    <p className="font-medium text-sc-neutral-900">{e.memo}</p>
+                    <p className="tnum text-sc-neutral-600">
                       {e.lines.map((ln) => `${ln.side} ${ln.amountMinor} ${ln.currency}`).join(' · ')}
                     </p>
                   </li>
@@ -193,15 +310,17 @@ export default function OpsPage() {
       </section>
 
       <section aria-labelledby="ver-heading">
-        <h2 id="ver-heading" className="font-semibold text-[#0b2a4a]">Verification queue</h2>
+        <SectionHeading id="ver-heading">Verification queue</SectionHeading>
         {verification.length === 0 ? (
-          <p className="sc-card mt-3 p-4 text-slate-700">No verification cases submitted yet.</p>
+          <p className="sc-card mt-3 px-5 py-5 text-[15px] text-sc-neutral-600">No verification cases submitted yet.</p>
         ) : (
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 space-y-2.5">
             {verification.map((v, i) => (
-              <li key={String(v['id'] ?? i)} className="sc-card p-3 text-sm">
-                <span className="font-medium capitalize">{String(v['subject']).replace(/_/g, ' ')}</span> ·{' '}
-                <span className="capitalize">{String(v['status'])}</span>
+              <li key={String(v['id'] ?? i)} className="sc-card flex flex-wrap items-center gap-2 p-4 text-sm">
+                <span className={`sc-badge ${statusBadgeClass(String(v['status']))} capitalize`}>
+                  {String(v['status']).replace(/_/g, ' ')}
+                </span>
+                <span className="font-medium capitalize text-sc-neutral-900">{String(v['subject']).replace(/_/g, ' ')}</span>
               </li>
             ))}
           </ul>
@@ -209,15 +328,17 @@ export default function OpsPage() {
       </section>
 
       <section aria-labelledby="audit-heading">
-        <h2 id="audit-heading" className="font-semibold text-[#0b2a4a]">Audit trail (latest)</h2>
+        <SectionHeading id="audit-heading">Audit trail (latest)</SectionHeading>
         {audit.length === 0 ? (
-          <p className="sc-card mt-3 p-4 text-slate-700">No audited actions yet.</p>
+          <p className="sc-card mt-3 px-5 py-5 text-[15px] text-sc-neutral-600">No audited actions yet.</p>
         ) : (
-          <ul className="mt-3 space-y-1 text-sm">
+          <ul className="mt-3 space-y-2 text-sm">
             {audit.slice(0, 12).map((a, i) => (
-              <li key={String(a['id'] ?? i)} className="sc-card px-3 py-2">
-                <span className="font-medium">{String(a['action'])}</span>{' '}
-                <span className="text-slate-500">{String(a['resourceKind'])} · {new Date(String(a['createdAt'])).toLocaleString()}</span>
+              <li key={String(a['id'] ?? i)} className="sc-card flex flex-wrap items-center gap-x-2 px-4 py-2.5">
+                <span className="font-semibold text-sc-neutral-900">{String(a['action'])}</span>
+                <span className="text-sc-neutral-500">
+                  {String(a['resourceKind'])} · {new Date(String(a['createdAt'])).toLocaleString()}
+                </span>
               </li>
             ))}
           </ul>

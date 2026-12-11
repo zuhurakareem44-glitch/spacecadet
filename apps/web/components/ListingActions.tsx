@@ -9,6 +9,7 @@
  * enquiry form. Hidden listings are disabled; the API re-checks visibility.
  */
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, type ApiOffer } from '../lib/api';
 import { getToken } from '../lib/session';
@@ -39,10 +40,11 @@ function defaultStayWindow(): { startsAt: string; endsAt: string } {
 
 const COPY = {
   en: {
-    signInFirst: 'Please sign in first (demo: zuhura@spacecadet.example / demo-password-123).',
+    signInFirst: 'Please sign in first.',
     holdPlaced: (total: string, cur: string) => `Hold placed — total ${total} ${cur}. Creating payment intent…`,
     intentCreated: (id: string, status: string) => `Payment intent ${id} created (${status}). In production a provider checkout opens here; the sandbox webhook confirms payment and the booking server-side.`,
-    enquirySent: 'Enquiry sent. The seller’s team will respond in My SpaceCadet.',
+    enquirySent: 'Enquiry sent. The seller’s team will respond in your Messages.',
+    openConversation: 'Open the conversation →',
     checking: 'Checking availability…',
     taken: 'Those dates overlap an existing reservation. Pick different dates.',
     available: 'Dates look free — the server confirms on hold.',
@@ -58,7 +60,8 @@ const COPY = {
     signInFirst: 'Tafadhali ingia kwanza.',
     holdPlaced: (total: string, cur: string) => `Nafasi imewekwa — jumla ${total} ${cur}. Inaunda agizo la malipo…`,
     intentCreated: (id: string, status: string) => `Agizo la malipo ${id} limeundwa (${status}).`,
-    enquirySent: 'Swali limetumwa. Timu ya muuzaji itajibu katika SpaceCadet Yangu.',
+    enquirySent: 'Swali limetumwa. Timu ya muuzaji itajibu katika Ujumbe wako.',
+    openConversation: 'Fungua mazungumzo →',
     checking: 'Inakagua upatikanaji…',
     taken: 'Tarehe hizo zinagongana na nafasi iliyopo. Chagua tarehe nyingine.',
     available: 'Tarehe zinaonekana wazi — seva itathibitisha wakati wa kuhifadhi.',
@@ -89,6 +92,7 @@ export function ListingActions({
   const [startsAt, setStartsAt] = useState(() => defaultStayWindow().startsAt);
   const [endsAt, setEndsAt] = useState(() => defaultStayWindow().endsAt);
   const [enquiryText, setEnquiryText] = useState('');
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [bookedRanges, setBookedRanges] = useState<Array<{ startsAt: string; endsAt: string }>>([]);
   const [availState, setAvailState] = useState<'idle' | 'checking' | 'free' | 'taken'>('idle');
 
@@ -172,7 +176,8 @@ export function ListingActions({
     setError(null);
     setMessage(null);
     try {
-      await api.createEnquiry(tk, offer.id, enquiryText || undefined);
+      const created = await api.createEnquiry(tk, offer.id, enquiryText || undefined);
+      setConversationId(created.conversationId ?? null);
       setMessage(t.enquirySent);
       toast('success', t.enquirySent);
     } catch (err) {
@@ -292,6 +297,16 @@ export function ListingActions({
       <button type="button" className="sc-btn-primary w-full sm:w-auto sm:px-8" onClick={enquire} disabled={busy}>
         {busy ? '…' : t.sendEnquiry}
       </button>
+      {conversationId ? (
+        <p>
+          <Link
+            href={`/messages/${conversationId}`}
+            className="text-sm font-semibold text-sc-brand-forest underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-sc-brand-emerald"
+          >
+            {t.openConversation}
+          </Link>
+        </p>
+      ) : null}
       {feedback}
     </div>
   );

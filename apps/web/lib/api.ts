@@ -67,6 +67,66 @@ export interface BookingSummary {
   offerId: string;
 }
 
+/** One row in GET /conversations (backend messaging contract). */
+export interface ConversationSummary {
+  id: string;
+  enquiryId: string | null;
+  offerId: string | null;
+  listingId: string | null;
+  listingTitle: string | null;
+  listingSlug: string | null;
+  categorySlug: string | null;
+  counterparty: {
+    userId: string | null;
+    displayName: string;
+    partyId: string | null;
+  };
+  lastMessage: {
+    id: string;
+    body: string;
+    senderUserId: string;
+    createdAt: string;
+    deleted: boolean;
+  } | null;
+  unreadCount: number;
+  muted: boolean;
+  otherTyping: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ThreadMessage {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  senderDisplayName: string;
+  body: string;
+  deleted: boolean;
+  clientMessageId: string | null;
+  readAt: string | null;
+  mine: boolean;
+  createdAt: string;
+}
+
+export interface ThreadDetail {
+  id: string;
+  enquiryId: string | null;
+  createdAt: string;
+  listing: { id: string; title: string | null; slug: string | null; categorySlug: string } | null;
+  participants: Array<{ userId: string | null; displayName: string; partyId: string | null; role: string }>;
+  messages: ThreadMessage[];
+  otherTyping: boolean;
+  blockedByMe: boolean;
+  iAmBlocked: boolean;
+  muted: boolean;
+}
+
+export interface ConversationSearchResult {
+  conversationId: string;
+  listingTitle: string | null;
+  message: { id: string; body: string; senderUserId: string; createdAt: string };
+}
+
 export class ApiClientError extends Error {
   constructor(
     readonly status: number,
@@ -219,6 +279,48 @@ export const api = {
   login(email: string, password: string): Promise<{ accessToken: string; user: { id: string; email: string; displayName: string } }> {
     return request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
   },
+  register(input: {
+    email: string;
+    password: string;
+    displayName: string;
+    phone?: string;
+    countryCode?: string;
+    accountKind?: 'customer' | 'seller';
+    businessName?: string;
+  }): Promise<{
+    accessToken: string;
+    user: { id: string; email: string; displayName: string; accountKind?: string; sellerStatus?: string; emailVerified?: boolean };
+    verificationToken?: string;
+    emailVerified: boolean;
+  }> {
+    return request('/auth/register', { method: 'POST', body: JSON.stringify(input) });
+  },
+  verifyEmail(token: string): Promise<{ ok: true; email: string; emailVerified: boolean }> {
+    return request('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
+  },
+  resendVerification(email: string): Promise<{ ok: true; verificationToken?: string }> {
+    return request('/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) });
+  },
+  googleLogin(idToken: string): Promise<{
+    accessToken: string;
+    user: { id: string; email: string; displayName: string };
+    isNewUser: boolean;
+    emailVerified: boolean;
+  }> {
+    return request('/auth/google', { method: 'POST', body: JSON.stringify({ idToken }) });
+  },
+  sellerApplications(token: string): Promise<
+    Array<{ userId: string; email: string; displayName: string; businessName: string | null; status: string; appliedAt: string }>
+  > {
+    return request('/auth/seller-applications', { token });
+  },
+  sellerApplicationDecision(token: string, userId: string, decision: 'approved' | 'rejected') {
+    return request(`/auth/seller-applications/${userId}/decision`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ decision }),
+    });
+  },
   me(token: string): Promise<{ id: string; email: string; displayName: string; memberships: unknown[]; staffRoles: string[] }> {
     return request('/auth/me', { token });
   },
@@ -244,11 +346,14 @@ export const api = {
     });
   },
   createEnquiry(token: string, offerId: string, message?: string) {
-    return request(`/offers/${offerId}/enquiries`, {
-      method: 'POST',
-      token,
-      body: JSON.stringify({ message }),
-    });
+    return request<{ id: string; offerId: string; status: string; conversationId?: string | null }>(
+      `/offers/${offerId}/enquiries`,
+      {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ message }),
+      },
+    );
   },
   placeHold(token: string, offerId: string, body: { startsAt: string; endsAt: string }, idempotencyKey: string) {
     return request<{ id: string; status: string; totalMinor: string; currency: string; holdExpiresAt: string | null }>(
@@ -406,6 +511,84 @@ export const api = {
       method: 'DELETE',
       token,
       body: JSON.stringify({ password, confirmEmail }),
+    });
+  },
+  // ── Messaging (worker C contract) ─────────────────────────────────────
+  // All authed calls pass `token`, so request() applies no-store automatically.
+  conversations(token: string): Promise<ConversationSummary[]> {
+    return request('/conversations', { token });
+  },
+  conversationUnreadCount(token: string): Promise<{ count: number }> {
+    return request('/conversations/unread-count', { token });
+  },
+  conversationSearch(token: string, q: string): Promise<ConversationSearchResult[]> {
+    return request(`/search/conversations?q=${encodeURIComponent(q)}`, { token });
+  },
+  getConversation(token: string, id: string): Promise<ThreadDetail> {
+    return request(`/conversations/${encodeURIComponent(id)}`, { token });
+  },
+  pollMessages(token: string, id: string, sinceISO: string): Promise<ThreadMessage[]> {
+    return request(`/conversations/${encodeURIComponent(id)}/messages?since=${encodeURIComponent(sinceISO)}`, { token });
+  },
+  sendMessage(
+    token: string,
+    id: string,
+    body: string,
+    clientMessageId?: string,
+  ): Promise<ThreadMessage> {
+    return request(`/conversations/${encodeURIComponent(id)}/messages`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(clientMessageId !== undefined ? { body, clientMessageId } : { body }),
+    });
+  },
+  markConversationRead(
+    token: string,
+    id: string,
+    upToMessageId?: string,
+  ): Promise<{ ok: boolean; unreadCount: number }> {
+    return request(`/conversations/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(upToMessageId !== undefined ? { upToMessageId } : {}),
+    });
+  },
+  pingTyping(token: string, id: string): Promise<{ ok: boolean }> {
+    return request(`/conversations/${encodeURIComponent(id)}/typing`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({}),
+    });
+  },
+  reportMessage(token: string, id: string, reason: string): Promise<{ id: string; status: 'open' }> {
+    return request(`/messages/${encodeURIComponent(id)}/report`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ reason }),
+    });
+  },
+  deleteMessage(token: string, id: string): Promise<{ ok: boolean }> {
+    return request(`/messages/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+  },
+  blockConversation(token: string, id: string): Promise<{ blocked: boolean }> {
+    return request(`/conversations/${encodeURIComponent(id)}/block`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({}),
+    });
+  },
+  unblockConversation(token: string, id: string): Promise<{ blocked: boolean }> {
+    return request(`/conversations/${encodeURIComponent(id)}/unblock`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({}),
+    });
+  },
+  muteConversation(token: string, id: string, muted: boolean): Promise<{ muted: boolean }> {
+    return request(`/conversations/${encodeURIComponent(id)}/mute`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ muted }),
     });
   },
 };

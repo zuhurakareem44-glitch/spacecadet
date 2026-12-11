@@ -8,12 +8,15 @@
  * account actions (not a compressed desktop header). Every control is
  * min-w-0/shrink-aware; menus clamp to the viewport; locale persists via
  * cookie so SSR matches. Menus close on outside click, Escape, resize,
- * and navigation.
+ * and navigation. The mobile drawer is portaled to <body>: the sticky
+ * header creates a stacking context, so in-tree it could never rise
+ * above the fixed BottomNav even at a higher z-index.
  */
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { clearSession, getSessionUser, isOpsUser, subscribeSession, type SessionUser } from '../lib/session';
+import { clearSession, getSessionUser, isOpsUser, subscribeSession } from '../lib/session';
 import type { Locale } from '../lib/i18n';
 import { LogoMark, Wordmark, IconUser, IconPlus, IconMenu, IconSearch, IconX, IconArrowRight } from './icons';
 
@@ -60,15 +63,15 @@ function HeaderFallback({
 }) {
   const sw = locale === 'sw';
   return (
-    <header className="sticky top-0 z-40 border-b border-sc-neutral-200 bg-white">
-      <div className="mx-auto hidden max-w-[1440px] items-center gap-3 px-6 py-3 lg:flex lg:px-10">
+    <header className="sticky top-0 z-[var(--sc-z-header)] border-b border-sc-neutral-200 bg-white">
+      <div className="mx-auto hidden max-w-[1440px] items-stretch gap-3 px-6 py-3 lg:flex lg:px-10">
         <span className="inline-flex items-center gap-2">
           <LogoMark size={34} />
           <span className="font-display text-xl font-bold tracking-tight text-sc-neutral-900">
             Space<span className="sc-gradient-text">Cadet</span>
           </span>
         </span>
-        <nav aria-label={sw ? 'Kategoria' : 'Categories'} className="mx-auto hidden min-w-0 flex-1 items-center justify-center gap-1 px-2 lg:flex">
+        <nav aria-label={sw ? 'Kategoria' : 'Categories'} className="mx-auto hidden min-w-0 flex-1 items-center justify-center gap-1 self-stretch px-2 lg:flex">
           {categories.map((c) => (
             <span key={c.slug} className="whitespace-nowrap px-3 py-2 text-sm font-medium text-sc-neutral-600 xl:px-3.5">
               {c.label}
@@ -195,12 +198,15 @@ function HeaderInner({
     : [];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-sc-neutral-200 bg-white">
+    <header className="sticky top-0 z-[var(--sc-z-header)] border-b border-sc-neutral-200 bg-white">
       {/* ── Desktop bar ─────────────────────────────────────────────── */}
-      <div className="mx-auto hidden max-w-[1440px] items-center gap-3 px-6 py-3 lg:flex lg:px-10">
+      {/* items-stretch + self-stretch nav: each link fills the bar height,
+          so the active underline can pin to bottom-0 on the header's
+          bottom border line instead of a fragile -13px magic number. */}
+      <div className="mx-auto hidden max-w-[1440px] items-stretch gap-3 px-6 py-3 lg:flex lg:px-10">
         <Link
           href="/"
-          className="min-w-0 shrink focus-visible:outline-2 focus-visible:outline-sc-brand-emerald"
+          className="min-w-0 shrink self-center focus-visible:outline-2 focus-visible:outline-sc-brand-emerald"
           aria-label="SpaceCadet home"
         >
           <Wordmark />
@@ -208,7 +214,7 @@ function HeaderInner({
 
         <nav
           aria-label={sw ? 'Kategoria' : 'Categories'}
-          className="mx-auto hidden min-w-0 flex-1 items-center justify-center gap-1 px-2 lg:flex"
+          className="mx-auto hidden min-w-0 flex-1 items-stretch justify-center gap-1 self-stretch px-2 lg:flex"
         >
           {categories.map((c) => {
             const active = isActive(c.slug);
@@ -217,9 +223,9 @@ function HeaderInner({
                 key={c.slug}
                 href={`/listings?category=${c.slug}`}
                 aria-current={active ? 'page' : undefined}
-                className={`relative whitespace-nowrap px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-sc-brand-emerald xl:px-3.5 ${
+                className={`relative flex items-center whitespace-nowrap px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-sc-brand-emerald xl:px-3.5 ${
                   active
-                    ? 'text-sc-neutral-900 after:absolute after:inset-x-3 after:-bottom-[13px] after:h-0.5 after:bg-sc-brand-emerald'
+                    ? 'text-sc-neutral-900 after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:bg-sc-brand-emerald'
                     : 'text-sc-neutral-600 hover:text-sc-neutral-900'
                 }`}
               >
@@ -272,7 +278,7 @@ function HeaderInner({
                   id="account-menu"
                   role="menu"
                   aria-label={sw ? 'Akaunti yako' : 'Your account'}
-                  className="sc-card sc-menu-in absolute right-0 top-full z-[60] mt-2 w-56 max-w-[calc(100vw-1.5rem)] p-2 shadow-sc-overlay"
+                  className="sc-card sc-menu-in absolute right-0 top-full z-[var(--sc-z-menu)] mt-2 w-56 max-w-[calc(100vw-1.5rem)] p-2 shadow-sc-overlay"
                 >
                   <p className="px-3 py-2 text-xs leading-snug text-sc-neutral-500">
                     {effectiveUser.displayName}
@@ -390,8 +396,14 @@ function HeaderInner({
       </nav>
 
       {/* ── Mobile drawer ───────────────────────────────────────────── */}
-      {drawerOpen ? (
-        <div className="fixed inset-0 z-[70] lg:hidden" role="dialog" aria-modal="true" aria-label={sw ? 'Menyu' : 'Menu'}>
+      {/* Portaled to <body>: this sticky header creates a stacking context,
+          so an in-tree drawer would stay trapped beneath the fixed
+          BottomNav whatever its z-index. At body level the drawer token
+          (--sc-z-drawer) wins. drawerRef follows the DOM node through the
+          portal, so the outside-click check in the effect above still works. */}
+      {drawerOpen && typeof document !== 'undefined'
+        ? createPortal(
+        <div className="fixed inset-0 z-[var(--sc-z-drawer)] lg:hidden" role="dialog" aria-modal="true" aria-label={sw ? 'Menyu' : 'Menu'}>
           <div
             className="sc-fade-in absolute inset-0 bg-sc-neutral-900/40"
             onClick={() => setDrawerOpen(false)}
@@ -505,8 +517,10 @@ function HeaderInner({
               </Link>
             </div>
           </div>
-        </div>
-      ) : null}
+        </div>,
+        document.body,
+      )
+        : null}
     </header>
   );
 }

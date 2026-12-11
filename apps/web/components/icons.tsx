@@ -349,6 +349,43 @@ export function IconLock(p: IconProps) {
   );
 }
 
+export function IconSend(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <path d="m22 2-7 20-4-9-9-4Z" />
+      <path d="M22 2 11 13" />
+    </svg>
+  );
+}
+
+export function IconCheckCheck(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <path d="M18 6 6 18" />
+      <path d="m22 6-12.5 12.5L2 12" />
+    </svg>
+  );
+}
+
+export function IconDots(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <circle cx="12" cy="5" r="1" fill="currentColor" />
+      <circle cx="12" cy="12" r="1" fill="currentColor" />
+      <circle cx="12" cy="19" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function IconClock(p: IconProps) {
+  return (
+    <svg {...base(p)}>
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </svg>
+  );
+}
+
 /**
  * SpaceCadet mark: deep-forest tile, lime square "orbit" and cadet dot.
  * Sharp geometry (6px corner) matches the architectural border system;

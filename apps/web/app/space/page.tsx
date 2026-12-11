@@ -15,7 +15,7 @@ import { ListingCard } from '../../components/ListingCard';
 import { ListingSkeletonGrid } from '../../components/States';
 import { Toaster } from '../../components/Toast';
 import { SaveButton } from '../../components/SaveButton';
-import { IconAlert, IconCalendar, IconSettings, IconTag } from '../../components/icons';
+import { IconAlert, IconCalendar, IconInbox, IconSettings, IconTag } from '../../components/icons';
 
 interface EnquiryRow {
   id?: string;
@@ -169,10 +169,16 @@ export default function SpacePage() {
 
       <div className="grid gap-8 lg:grid-cols-2">
         <section aria-labelledby="enquiries-heading">
-          <h2 id="enquiries-heading" className="font-display text-xl font-bold text-sc-neutral-900">Enquiries &amp; conversations</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="enquiries-heading" className="font-display text-xl font-bold text-sc-neutral-900">Messages &amp; enquiries</h2>
+            <Link href="/messages" className="sc-btn-ghost !min-h-11 !px-4 text-sm">
+              <IconInbox size={16} aria-hidden="true" />
+              Open inbox
+            </Link>
+          </div>
           {loading ? null : enquiries.length === 0 ? (
             <p className="sc-card mt-3 px-5 py-6 text-[15px] leading-relaxed text-sc-neutral-700">
-              No enquiries yet. Send one from any listing and sellers respond here.
+              No enquiries yet. Send one from any listing — the conversation opens in your inbox and sellers reply there.
             </p>
           ) : (
             <ul className="mt-3 space-y-3">
@@ -183,6 +189,12 @@ export default function SpacePage() {
                   </span>
                   <p className="mt-2 text-[15px] text-sc-neutral-700">{e.message ?? 'No message'}</p>
                   {e.createdAt ? <p className="mt-1.5 text-xs text-sc-neutral-400">{new Date(e.createdAt).toLocaleString()}</p> : null}
+                  <Link
+                    href="/messages"
+                    className="mt-2.5 inline-block text-sm font-semibold text-sc-brand-forest underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-sc-brand-emerald"
+                  >
+                    Reply in Messages →
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -191,7 +203,7 @@ export default function SpacePage() {
 
         <section aria-labelledby="deals-heading">
           <h2 id="deals-heading" className="flex items-center gap-2.5 font-display text-xl font-bold text-sc-neutral-900">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full border border-sc-neutral-200 bg-sc-brand-lime-50 text-sc-brand-forest" aria-hidden="true">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[4px] border border-sc-neutral-200 bg-sc-brand-lime-50 text-sc-brand-forest" aria-hidden="true">
               <IconTag size={16} />
             </span>
             Deals in progress

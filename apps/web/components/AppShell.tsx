@@ -6,15 +6,21 @@
  * marketplace header, footer, or bottom navigation — a dedicated minimal
  * auth layout instead. Every other route gets the full market shell.
  */
-import { Suspense } from 'react';
+import { Suspense, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { Header, type CategoryNavItem } from './Header';
 import { Footer } from './Footer';
 import { BottomNav } from './BottomNav';
 import { ScrollTop } from './ScrollTop';
 import type { Locale } from '../lib/i18n';
+import { getToken, subscribeSession } from '../lib/session';
 
-const FOCUSED_PREFIXES = ['/login', '/register', '/signup', '/forgot-password', '/reset-password', '/verify', '/auth'];
+/** Signed-in read for the BottomNav clearance spacer (client snapshot). */
+function readSignedIn(): boolean {
+  return Boolean(getToken());
+}
+
+const FOCUSED_PREFIXES = ['/login', '/register', '/signup', '/forgot-password', '/reset-password', '/verify', '/verify-email', '/auth'];
 
 export function isFocusedPath(pathname: string | null): boolean {
   if (!pathname) return false;
@@ -34,6 +40,10 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const focused = isFocusedPath(pathname);
+  // BottomNav is fixed and signed-in only — the clearance spacer below it
+  // must match that condition exactly, or signed-out mobile users get a
+  // strip of dead space under the footer. SSR snapshot is signed-out.
+  const signedIn = useSyncExternalStore(subscribeSession, readSignedIn, () => false);
 
   if (focused) {
     return (
@@ -58,6 +68,11 @@ export function AppShell({
         {children}
       </main>
       <Footer locale={locale} />
+      {/* Reserve the BottomNav's height ONLY while signed in (it doesn't
+          render for signed-out visitors) — 64px bar + safe-area inset. */}
+      {signedIn ? (
+        <div aria-hidden="true" className="h-[calc(64px+env(safe-area-inset-bottom))] md:hidden" />
+      ) : null}
       <BottomNav locale={locale} />
     </>
   );
