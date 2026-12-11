@@ -504,6 +504,7 @@ export class MessagingService {
     return {
       id: conv.id,
       enquiryId: conv.enquiryId,
+      createdAt: conv.createdAt,
       listing,
       participants,
       messages: serialized,
