@@ -40,14 +40,14 @@ export default async function DownloadPage() {
     ? [
         'Tafuta malazi, nyumba, ardhi, magari na vifaa — bei kila wakati na sarafu na kipimo chake.',
         'Weka nafasi za mtandaoni kwa huduma za magari na malazi zilizoidhinishwa; hali ya nafasi huangaliwa kabla ya kuweka.',
-        'Tuma maswali, fanya miamala ya mazungumzo, na fuatilia nafasi zako mahali pa “SpaceCadet Yangu”.',
-        'Hifadhi tangazo unalopenda na uone zilizotazamwa hivi karibuni.',
+        'Tuma maswali, zungumza na muuzaji kwenye Ujumbe, ghairi nafasi, na fuatilia yote mahali pa “Shughuli”.',
+        'Hifadhi tangazo unalopenda, ona vilivyopendekezwa ndani ya tangazo, na endelea ulipoishia.',
       ]
     : [
         'Browse stays, homes, land, vehicles and equipment — prices always show currency and unit.',
         'Place holds on approved managed bookings; taken dates are checked before you commit.',
-        'Send enquiries, negotiate offers and track bookings in My SpaceCadet.',
-        'Save favourites and pick up where you left off with recently viewed listings.',
+        'Message sellers in-app, cancel bookings you no longer need, and track everything under Activity.',
+        'Save favourites, see recommendations inside each listing, and pick up where you left off.',
       ];
 
   return (

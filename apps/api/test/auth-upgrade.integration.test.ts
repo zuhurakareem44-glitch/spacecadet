@@ -181,12 +181,14 @@ describe('account-type signup + seller approval', () => {
         .set('Authorization', `Bearer ${sellerToken}`)
         .expect(201);
 
-      // Publish blocked while pending.
+      // Publish blocked while pending. The listing sits in the admin
+      // approval queue (submitted → under_review), so the seller-facing
+      // message names the admin-approval gate.
       const blocked = await request(server)
         .post(`/api/v1/listings/${listingId}/publish`)
         .set('Authorization', `Bearer ${sellerToken}`)
         .expect(403);
-      expect((blocked.body as { error: { message: string } }).error.message).toContain('awaiting approval');
+      expect((blocked.body as { error: { message: string } }).error.message).toContain('awaiting admin approval');
 
       // Non-admin cannot see the queue.
       await request(server)
@@ -203,16 +205,18 @@ describe('account-type signup + seller approval', () => {
         .expect(201);
       expect((decided.body as { status: string }).status).toBe('approved');
 
-      // Gate lifted: publish now passes authorization and only fails the
-      // lifecycle state machine (submitted must pass through under_review,
-      // which staff moderation does in production). 403 → 409 is exactly
-      // the approval taking effect.
+      // Seller approval lifted the seller gate — but the listing now sits
+      // in the ADMIN approval queue (submitted → under_review), so the
+      // seller still cannot self-publish: 403 with the queue message.
+      // That is the intended contract (admin publishes via
+      // POST /ops/listings/:id/publish, covered by
+      // admin-listing-reviews.integration.test.ts).
       const afterApproval = await request(server)
         .post(`/api/v1/listings/${listingId}/publish`)
         .set('Authorization', `Bearer ${sellerToken}`);
-      expect(afterApproval.status).toBe(409);
-      expect((afterApproval.body as { error: { message: string } }).error.message).not.toContain(
-        'awaiting approval',
+      expect(afterApproval.status).toBe(403);
+      expect((afterApproval.body as { error: { message: string } }).error.message).toContain(
+        'awaiting admin approval',
       );
 
       expect(auth.canSell(sellerUser.id)).toBe(true);
