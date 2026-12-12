@@ -25,6 +25,7 @@ import {
   type ListingStatus,
 } from '@spacecadet/domain';
 import { errors } from '../common/errors.js';
+import { pickCoverUrl, resolveMediaUrl } from '../common/media.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AuthorizationService } from '../auth/authorization.service.js';
 import { AuthService } from '../auth/auth.service.js';
@@ -219,13 +220,85 @@ export class ListingsService {
     if (offers.length === 0) {
       throw errors.validation('A listing needs at least one active offer before submission');
     }
-    return this.transition(principal, listing, 'submitted');
+    // Submit lands the listing in the admin review queue: submitted →
+    // under_review happens immediately so it is visible to staff at once
+    // (OPS listing-reviews) instead of sitting in an unmonitored state.
+    // The seller cannot publish from under_review (state machine requires
+    // staff approval via publish(), which is staff-gated below).
+    const submitted = await this.transition(principal, listing, 'submitted');
+    return this.transition(principal, { ...listing, status: 'submitted' }, 'under_review');
+  }
+
+  /**
+   * Admin review queue: every listing awaiting a staff decision
+   * (submitted / under_review), oldest first so nothing ages unseen.
+   * Staff-gated — this is the queue the ops workspace polls.
+   */
+  async listPendingReviews() {
+    const rows = await this.db
+      .select()
+      .from(listings)
+      .where(inArray(listings.status, ['submitted', 'under_review'] as ListingStatus[]))
+      .orderBy(listings.createdAt);
+    const detailed = await Promise.all(rows.map((r) => this.getListing(r.id).catch(() => null)));
+    return detailed
+      .filter(Boolean)
+      .map((l) => ({
+        id: l!.id,
+        slug: l!.slug,
+        title: l!.title,
+        categorySlug: l!.categorySlug,
+        status: l!.status,
+        countryCode: l!.countryCode,
+        createdAt: l!.createdAt,
+        submittedAt: l!.updatedAt,
+      }));
+  }
+
+  /**
+   * Staff approval: publish a listing that is awaiting review. Bypasses the
+   * seller-approval gate (staff are approving the listing itself) but keeps
+   * the state machine honest via transition().
+   */
+  async staffPublish(principal: Principal, listingId: string) {
+    this.authorization.requireStaffPermission(principal, 'listing.publish', {
+      resourceKind: 'listing',
+      resourceId: listingId,
+    });
+    const listing = await this.mustGetListing(listingId);
+    const updated = await this.transition(principal, listing, 'published');
+    await this.db
+      .update(listings)
+      .set({ publishedAt: new Date(), lastConfirmedAt: new Date() })
+      .where(eq(listings.id, listingId));
+    return updated;
+  }
+
+  /**
+   * Staff rejection: send an awaiting-review listing back to draft with a
+   * recorded reason so the seller can fix and resubmit.
+   */
+  async staffReject(principal: Principal, listingId: string, reasonCode: string) {
+    this.authorization.requireStaffPermission(principal, 'listing.publish', {
+      resourceKind: 'listing',
+      resourceId: listingId,
+    });
+    const listing = await this.mustGetListing(listingId);
+    return this.transition(principal, listing, 'draft', reasonCode);
   }
 
   async publish(principal: Principal, listingId: string) {
     const listing = await this.mustGetListing(listingId);
     const isStaff = principal.staffRoles.includes('moderator') || principal.staffRoles.includes('platform_administrator');
     if (!isStaff) {
+      // A listing in the admin review queue (submitted/under_review) can
+      // only leave it through staff approval — the seller publishing it
+      // directly would bypass moderation entirely.
+      if (listing.status === 'submitted' || listing.status === 'under_review') {
+        throw errors.forbidden(
+          'This listing is awaiting admin approval. A SpaceCadet administrator will review and publish it — you will see it as Published once approved.',
+        );
+      }
       this.authorization.requireOrganizationPermission(principal, listing.representedPartyId, 'listing.publish', {
         resourceKind: 'listing',
         resourceId: listingId,
@@ -504,7 +577,11 @@ export class ListingsService {
       title: content[0]?.title ?? '',
       description: content[0]?.description ?? '',
       offers: offers.map(serializeOffer),
-      media,
+      // Absolute, loadable poster URL on EVERY listing payload (detail,
+      // related, saved, mine) — clients must never resolve a web-relative
+      // key against the API origin, where /catalogue/* 404s.
+      coverObjectKey: pickCoverUrl(media),
+      media: media.map((m) => ({ ...m, url: resolveMediaUrl(m.objectKey) })),
       asset,
       seller,
     };

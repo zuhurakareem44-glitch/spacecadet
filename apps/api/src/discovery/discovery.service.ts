@@ -32,6 +32,7 @@ import {
   vehicleDetails,
 } from '@spacecadet/database';
 import { pageParams } from '../common/http.js';
+import { resolveMediaUrl } from '../common/media.js';
 import { ResponseCache } from '../common/response-cache.js';
 
 export type SearchSort = 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'oldest';
@@ -325,7 +326,9 @@ export class DiscoveryService {
           negotiationEnabled: o.negotiationEnabled,
         })),
         assetId: p.assetId,
-        coverObjectKey: coverByListing.get(p.id) ?? null,
+        // Absolute loadable URL (web origin for /catalogue/*), never a bare
+        // web-relative path — the API origin 404s those paths.
+        coverObjectKey: resolveMediaUrl(coverByListing.get(p.id) ?? null),
       })),
       meta: { total, limit: params.limit, offset: params.offset, hasMore: params.offset + params.limit < total },
     };

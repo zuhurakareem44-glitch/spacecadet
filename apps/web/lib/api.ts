@@ -36,11 +36,17 @@ export interface ListingSummary {
   publishedAt: string | null;
   offers: ApiOffer[];
   assetId: string;
+  /**
+   * Absolute, loadable poster URL emitted by the API on every listing
+   * payload (search, detail, related, saved). Null = no approved photo;
+   * render the designed category fallback, never guess an origin.
+   */
+  coverObjectKey?: string | null;
 }
 
 export interface ListingDetail extends Omit<ListingSummary, 'offers'> {
   offers: Array<ApiOffer & { feesMinor?: string | null; depositMinor?: string | null }>;
-  media: Array<{ id: string; objectKey: string; mediaType: string; moderationState: string }>;
+  media: Array<{ id: string; objectKey: string; url?: string | null; mediaType: string; moderationState: string }>;
   asset: Record<string, unknown> | null;
   /** Public represented-party summary (display name, kind, country) or null. */
   seller?: { id: string; kind: string; displayName: string; countryCode: string } | null;
@@ -384,6 +390,19 @@ export const api = {
   myBookings(token: string): Promise<BookingSummary[]> {
     return request('/me/bookings', { token });
   },
+  /** Bookings on listings my organizations represent (seller side). */
+  sellerBookings(token: string): Promise<BookingSummary[]> {
+    return request('/seller/bookings', { token });
+  },
+  /** Cancel a booking you own (server derives customer vs seller from
+   * ownership; a seller-party member cancels as the seller). */
+  cancelBooking(token: string, bookingId: string) {
+    return request<{ id: string; status: string }>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({}),
+    });
+  },
   myEnquiries(token: string) {
     return request<Record<string, unknown>[]>('/me/enquiries', { token });
   },
@@ -417,6 +436,26 @@ export const api = {
   },
   moderationHold(token: string, listingId: string, reasonCode: string) {
     return request(`/listings/${listingId}/moderation-hold`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ reasonCode }),
+    });
+  },
+  /** Admin approval queue: submitted listings awaiting a decision. */
+  opsListingReviews(token: string): Promise<Array<{ id: string; slug: string | null; title: string; categorySlug: string; status: string; countryCode: string; createdAt: string | null; submittedAt: string | null }>> {
+    return request('/ops/listing-reviews', { token });
+  },
+  /** Publish a submitted listing after admin review (staff-gated). */
+  opsPublishListing(token: string, listingId: string) {
+    return request<{ id: string; status: string }>(`/ops/listings/${encodeURIComponent(listingId)}/publish`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({}),
+    });
+  },
+  /** Reject a submitted listing back to draft with a reason (staff-gated). */
+  opsRejectListing(token: string, listingId: string, reasonCode: string) {
+    return request<{ id: string; status: string }>(`/ops/listings/${encodeURIComponent(listingId)}/reject`, {
       method: 'POST',
       token,
       body: JSON.stringify({ reasonCode }),

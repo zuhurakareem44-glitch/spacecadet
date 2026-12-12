@@ -11,7 +11,12 @@ import type { ListingDetail } from '../lib/api';
 import { IconChevronLeft, IconChevronRight, IconImage } from './icons';
 
 export function Gallery({ listing }: { listing: ListingDetail }) {
-  const images = listing.media.filter((m) => m.moderationState === 'approved');
+  // Prefer the API-resolved absolute `url`; fall back to the stored key only
+  // for older payloads (relative paths resolve against this web origin,
+  // which serves /catalogue/* — the API origin 404s them).
+  const images = listing.media
+    .filter((m) => m.moderationState === 'approved')
+    .map((m) => ({ ...m, src: m.url ?? m.objectKey }));
   const [active, setActive] = useState(0);
   const current = images[active];
 
@@ -35,7 +40,7 @@ export function Gallery({ listing }: { listing: ListingDetail }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             key={current.id}
-            src={current.objectKey}
+            src={current.src}
             alt={listing.title}
             className="sc-img-in absolute inset-0 h-full w-full object-cover"
           />
@@ -91,7 +96,7 @@ export function Gallery({ listing }: { listing: ListingDetail }) {
               }`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={m.objectKey} alt="" className="h-full w-full object-cover" loading="lazy" />
+              <img src={m.src} alt="" className="h-full w-full object-cover" loading="lazy" />
             </button>
           ))}
         </div>
