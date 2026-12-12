@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { api, formatPrice, type ListingSummary, type OrgParty } from '../../lib/api';
+import { api, formatPrice, type BookingSummary, type ListingSummary, type OrgParty } from '../../lib/api';
 import { getSessionUser, getToken } from '../../lib/session';
 import { EmptyState, ListingSkeletonGrid } from '../../components/States';
 import { toast, Toaster } from '../../components/Toast';
@@ -35,10 +35,24 @@ function statusBadgeClass(status: string): string {
   return 'sc-badge-status';
 }
 
+function bookingBadgeClass(status: string): string {
+  const s = status.toLowerCase();
+  if (s.includes('confirm') || s.includes('complete')) return 'sc-badge-success';
+  if (s.includes('pending') || s.includes('hold') || s.includes('review')) return 'sc-badge-warning';
+  if (s.includes('cancel') || s.includes('reject') || s.includes('fail')) return 'sc-badge-danger';
+  return 'sc-badge-status';
+}
+
+/** Statuses a booking can still be cancelled from (mirrors the server). */
+const CANCELLABLE_BOOKING_STATUSES = new Set(['draft', 'held', 'pending_payment', 'confirmed', 'disputed']);
+
 export default function SellerDashboardPage() {
   const router = useRouter();
   const [token] = useState(() => getToken());
   const [listings, setListings] = useState<ListingSummary[]>([]);
+  const [sellerBookings, setSellerBookings] = useState<BookingSummary[]>([]);
+  const [cancellingBookingId, setCancellingBookingId] = useState<string | null>(null);
+  const [confirmCancelBookingId, setConfirmCancelBookingId] = useState<string | null>(null);
   const [parties, setParties] = useState<OrgParty[]>([]);
   const [stats, setStats] = useState<{ totalListings: number; listingsByStatus: Record<string, number>; activeBookings: number; completedBookings: number; openEnquiries: number } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,12 +62,14 @@ export default function SellerDashboardPage() {
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const [mine, s, orgs] = await Promise.all([
+      const [mine, s, orgs, bookings] = await Promise.all([
         api.myListings(token).catch(() => [] as ListingSummary[]),
         api.sellerStats(token).catch(() => null),
         api.myOrganizations(token).catch(() => [] as OrgParty[]),
+        api.sellerBookings(token).catch(() => [] as BookingSummary[]),
       ]);
       setListings(mine);
+      setSellerBookings(bookings);
       setStats(s);
       setParties(orgs);
       setError(null);
@@ -72,13 +88,15 @@ export default function SellerDashboardPage() {
     let cancelled = false;
     (async () => {
       try {
-        const [mine, s, orgs] = await Promise.all([
+        const [mine, s, orgs, bookings] = await Promise.all([
           api.myListings(token).catch(() => [] as ListingSummary[]),
           api.sellerStats(token).catch(() => null),
           api.myOrganizations(token).catch(() => [] as OrgParty[]),
+          api.sellerBookings(token).catch(() => [] as BookingSummary[]),
         ]);
         if (cancelled) return;
         setListings(mine);
+        setSellerBookings(bookings);
         setStats(s);
         setParties(orgs);
       } catch (err) {
@@ -99,7 +117,32 @@ export default function SellerDashboardPage() {
       toast('success', `Listing ${action === 'submit' ? 'submitted for review' : action === 'publish' ? 'published' : 'paused'}.`);
       await load();
     } catch (err) {
-      toast('error', err instanceof Error ? err.message : 'Action failed');
+      toast(
+        'error',
+        err instanceof Error
+          ? err.message.includes('awaiting admin approval')
+            ? 'This listing is awaiting admin approval — a SpaceCadet administrator will publish it.'
+            : err.message
+          : 'Action failed',
+      );
+    }
+  }
+
+  /** Cancel a booking on one of my listings (server derives the seller side). */
+  async function cancelSellerBooking(bookingId: string) {
+    if (!token) return;
+    setCancellingBookingId(bookingId);
+    try {
+      const res = await api.cancelBooking(token, bookingId);
+      setSellerBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, status: res.status } : b)),
+      );
+      setConfirmCancelBookingId(null);
+      toast('success', 'Booking cancelled as seller. The customer is notified.');
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not cancel this booking');
+    } finally {
+      setCancellingBookingId(null);
     }
   }
 
@@ -223,7 +266,7 @@ export default function SellerDashboardPage() {
                       <button type="button" className="sc-btn-ghost !min-h-11 !px-4 text-sm" onClick={() => void act(l.id, 'submit')}>Submit for review</button>
                     ) : null}
                     {l.status === 'under_review' || l.status === 'submitted' ? (
-                      <button type="button" className="sc-btn-primary !min-h-11 !px-4 text-sm" onClick={() => void act(l.id, 'publish')}>Publish</button>
+                      <span className="sc-badge sc-badge-warning" role="status">Awaiting admin approval</span>
                     ) : null}
                     {l.status === 'published' ? (
                       <button type="button" className="sc-btn-ghost !min-h-11 !px-4 text-sm" onClick={() => void act(l.id, 'pause')}>Pause</button>
@@ -233,6 +276,69 @@ export default function SellerDashboardPage() {
                 </li>
               );
             })}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="seller-bookings-heading">
+        <h2 id="seller-bookings-heading" className="font-display text-xl font-bold text-sc-neutral-900">
+          Bookings on your listings
+        </h2>
+        {loading ? null : sellerBookings.length === 0 ? (
+          <p className="sc-card mt-3 px-5 py-6 text-[15px] leading-relaxed text-sc-neutral-700">
+            No bookings on your listings yet. Holds and confirmed bookings appear here with live status.
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {sellerBookings.map((b) => (
+              <li key={b.id} className="sc-card flex flex-wrap items-center gap-3 p-4 sm:p-5">
+                <div>
+                  <span className={`sc-badge ${bookingBadgeClass(b.status)} capitalize`}>
+                    {b.status.replace(/_/g, ' ')}
+                  </span>
+                  <p className="tnum mt-1.5 text-sm text-sc-neutral-600">
+                    {new Date(b.startsAt).toLocaleDateString()} → {new Date(b.endsAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <p className="tnum ml-auto text-lg font-bold text-sc-neutral-900">
+                  {formatPrice(b.totalMinor, b.currency as never, 'total')}
+                </p>
+                <span className="w-full text-xs text-sc-neutral-400 sm:w-auto">#{b.id.slice(0, 8)}</span>
+                {CANCELLABLE_BOOKING_STATUSES.has(b.status) ? (
+                  confirmCancelBookingId === b.id ? (
+                    <span className="flex w-full flex-wrap items-center gap-2 sm:w-auto" role="alertdialog" aria-label="Confirm cancelling this booking">
+                      <span className="text-sm text-sc-neutral-700">Cancel this booking?</span>
+                      <button
+                        type="button"
+                        className="sc-btn-danger !min-h-11 !px-4 text-sm"
+                        onClick={() => void cancelSellerBooking(b.id)}
+                        disabled={cancellingBookingId === b.id}
+                        aria-busy={cancellingBookingId === b.id}
+                      >
+                        {cancellingBookingId === b.id ? 'Cancelling…' : 'Yes, cancel booking'}
+                      </button>
+                      <button
+                        type="button"
+                        className="sc-btn-ghost !min-h-11 !px-4 text-sm"
+                        onClick={() => setConfirmCancelBookingId(null)}
+                        disabled={cancellingBookingId === b.id}
+                      >
+                        Keep booking
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="sc-btn-ghost !min-h-11 !px-4 text-sm !text-sc-danger hover:!bg-sc-danger-soft"
+                      onClick={() => setConfirmCancelBookingId(b.id)}
+                      aria-label={`Cancel booking ${b.id.slice(0, 8)}`}
+                    >
+                      Cancel booking
+                    </button>
+                  )
+                ) : null}
+              </li>
+            ))}
           </ul>
         )}
       </section>

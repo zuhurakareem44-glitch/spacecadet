@@ -240,9 +240,38 @@ export class BookingsService {
     return this.transition(principal, bookingId, 'confirmed');
   }
 
-  async cancel(principal: Principal, bookingId: string, by: 'customer' | 'seller') {
-    const to = by === 'customer' ? 'cancelled_by_customer' : 'cancelled_by_seller';
-    return this.transition(principal, bookingId, to as BookingStatus);
+  /**
+   * Cancel a booking. The acting side is DERIVED from ownership — never
+   * trusted from the request body (any signed-in user could otherwise set
+   * by:'seller' and cancel a stranger's booking):
+   *  - the booking's customer cancels as 'customer'
+   *  - an active seller-party member cancels as 'seller'
+   *  - staff may cancel either way (reported as the customer side)
+   *  - anyone else gets 404, matching getBookingForPrincipal (existence is
+   *    not disclosed to strangers).
+   * A supplied `by` that contradicts the derived side is rejected (400) so
+   * misuse is visible instead of silently rewritten; omitting it is fine.
+   * Cancellable states are enforced by the domain state machine
+   * (held/pending_payment/confirmed/disputed → cancelled_*).
+   */
+  async cancel(principal: Principal, bookingId: string, by?: 'customer' | 'seller', reason?: string) {
+    const row = await this.getBookingRow(bookingId);
+    const isCustomer = row.customerUserId === principal.userId;
+    const isSellerParty = principal.memberships.some(
+      (m) => m.status === 'active' && m.partyId === row.sellerPartyId,
+    );
+    const isStaff = principal.staffRoles.length > 0;
+    if (!isCustomer && !isSellerParty && !isStaff) {
+      throw errors.notFound('Booking');
+    }
+    const derived: 'customer' | 'seller' = isSellerParty && !isCustomer ? 'seller' : 'customer';
+    if (by !== undefined && by !== derived && !isStaff) {
+      throw errors.validation(
+        `You are cancelling this booking as the ${derived}, not as the ${by}. Omit 'by' or send by: '${derived}'.`,
+      );
+    }
+    const to = (derived === 'customer' ? 'cancelled_by_customer' : 'cancelled_by_seller') as BookingStatus;
+    return this.transition(principal, bookingId, to, reason);
   }
 
   async checkIn(principal: Principal, bookingId: string) {
@@ -341,10 +370,10 @@ export class BookingsService {
     return Promise.all(rows.map((r) => this.serialize(r)));
   }
 
-  private async transition(principal: Principal, bookingId: string, to: BookingStatus) {
+  private async transition(principal: Principal, bookingId: string, to: BookingStatus, reason?: string) {
     const row = await this.getBookingRow(bookingId);
     try {
-      const event = transitionBooking(row.status, to, principal.userId);
+      const event = transitionBooking(row.status, to, principal.userId, reason);
       await this.db
         .update(bookings)
         .set({

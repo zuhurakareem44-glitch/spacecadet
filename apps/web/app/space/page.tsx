@@ -13,7 +13,7 @@ import { api, formatPrice, type BookingSummary, type ListingSummary } from '../.
 import { getSessionUser, getToken } from '../../lib/session';
 import { ListingCard } from '../../components/ListingCard';
 import { ListingSkeletonGrid } from '../../components/States';
-import { Toaster } from '../../components/Toast';
+import { toast, Toaster } from '../../components/Toast';
 import { SaveButton } from '../../components/SaveButton';
 import { IconAlert, IconCalendar, IconInbox, IconSettings, IconTag } from '../../components/icons';
 
@@ -32,6 +32,15 @@ function statusBadgeClass(status: string): string {
   return 'sc-badge-status';
 }
 
+/** Statuses the customer can still cancel from (mirrors the server state machine). */
+const CANCELLABLE_BOOKING_STATUSES = new Set([
+  'draft',
+  'held',
+  'pending_payment',
+  'confirmed',
+  'disputed',
+]);
+
 export default function SpacePage() {
   const router = useRouter();
   const [token] = useState(() => getToken());
@@ -42,6 +51,8 @@ export default function SpacePage() {
   const [recent, setRecent] = useState<ListingSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const user = getSessionUser();
 
   useEffect(() => {
@@ -70,6 +81,23 @@ export default function SpacePage() {
       }
     })();
   }, [token, router]);
+
+  async function cancelBooking(bookingId: string) {
+    if (!token) return;
+    setCancellingId(bookingId);
+    try {
+      const res = await api.cancelBooking(token, bookingId);
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, status: res.status } : b)),
+      );
+      setConfirmCancelId(null);
+      toast('success', 'Booking cancelled. The held dates are released.');
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not cancel this booking');
+    } finally {
+      setCancellingId(null);
+    }
+  }
 
   if (!token || !user) return null;
 
@@ -161,6 +189,39 @@ export default function SpacePage() {
                   {formatPrice(b.totalMinor, b.currency as never, 'total')}
                 </p>
                 <span className="w-full text-xs text-sc-neutral-400 sm:w-auto">#{b.id.slice(0, 8)}</span>
+                {CANCELLABLE_BOOKING_STATUSES.has(b.status) ? (
+                  confirmCancelId === b.id ? (
+                    <span className="flex w-full flex-wrap items-center gap-2 sm:w-auto" role="alertdialog" aria-label="Confirm cancelling this booking">
+                      <span className="text-sm text-sc-neutral-700">Cancel this booking?</span>
+                      <button
+                        type="button"
+                        className="sc-btn-danger !min-h-11 !px-4 text-sm"
+                        onClick={() => void cancelBooking(b.id)}
+                        disabled={cancellingId === b.id}
+                        aria-busy={cancellingId === b.id}
+                      >
+                        {cancellingId === b.id ? 'Cancelling…' : 'Yes, cancel booking'}
+                      </button>
+                      <button
+                        type="button"
+                        className="sc-btn-ghost !min-h-11 !px-4 text-sm"
+                        onClick={() => setConfirmCancelId(null)}
+                        disabled={cancellingId === b.id}
+                      >
+                        Keep booking
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="sc-btn-ghost !min-h-11 !px-4 text-sm !text-sc-danger hover:!bg-sc-danger-soft"
+                      onClick={() => setConfirmCancelId(b.id)}
+                      aria-label={`Cancel booking ${b.id.slice(0, 8)}`}
+                    >
+                      Cancel booking
+                    </button>
+                  )
+                ) : null}
               </li>
             ))}
           </ul>

@@ -69,8 +69,16 @@ export class BookingsController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    const input = parseBody(z.object({ by: z.enum(['customer', 'seller']).default('customer') }), body ?? {});
-    return this.bookings.cancel(principal, id, input.by ?? 'customer');
+    // `by` is optional: the server derives the side from ownership (see
+    // BookingsService.cancel) and rejects a contradictory value.
+    const input = parseBody(
+      z.object({
+        by: z.enum(['customer', 'seller']).optional(),
+        reason: z.string().max(500).optional(),
+      }),
+      body ?? {},
+    );
+    return this.bookings.cancel(principal, id, input.by, input.reason);
   }
 
   @Post('bookings/:id/check-in')
