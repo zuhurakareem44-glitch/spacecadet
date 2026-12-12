@@ -22,6 +22,7 @@ export function Footer({ locale }: { locale: 'en' | 'sw' }) {
   ];
 
   const company = [
+    { href: '/download', label: sw ? 'Pakua programu ya Android' : 'Get the app (Android)' },
     { href: '/help#about', label: sw ? 'Kuhusu SpaceCadet' : 'About SpaceCadet' },
     { href: '/#how-it-works', label: sw ? 'Jinsi inavyofanya kazi' : 'How it works' },
     { href: '/help#contact', label: sw ? 'Wasiliana nasi' : 'Contact' },
