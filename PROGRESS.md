@@ -56,15 +56,24 @@ Legend: ✅ verified · ⏳ underway · ⬜ not started · ⛔ blocked on decisi
 |---|---|---|
 | Identity (ID-001…010) | Dev adapter only; IdP pending ADR-002; phone numbers E.164 validated in domain | 🔶 |
 | Discovery (MKT-001…010) | Public browse without login; price-unit-aware filters; no fake availability | ⬜ |
-| Listings (LST-001…012) | Draft→submit→review→publish lifecycle; price history versioned | ⬜ |
-| CRM (CRM-001…010) | Enquiry → conversation/participants → viewings; contact disclosure by policy; anti-spam limits | ⬜ |
+| Listings (LST-001…012) | Draft→submit→review→publish lifecycle; price history versioned | ✅ lifecycle + admin queue (2026-12-13 fix batch: submit→under_review lands in staff queue; seller self-publish from queue 403) |
+| CRM (CRM-001…010) | Enquiry → conversation/participants → viewings; contact disclosure by policy; anti-spam limits | ✅ + mobile messaging parity (2026-12-13: inbox/thread in APK, same contract as web) |
 | Deals (DEAL-001…008) | Negotiation offers immutable; acceptance snapshots terms; deal ≠ payment/transfer proof | ⬜ |
-| Bookings (BKG-001…010) | Managed-booking offers only; holds with expiry; terminal states explicit | ⏳ domain core |
+| Bookings (BKG-001…010) | Managed-booking offers only; holds with expiry; terminal states explicit; customer/seller cancel (ownership-derived) | ✅ cancel end-to-end (2026-12-13: API + web /space & /seller + APK Activity) |
 | Payments (PAY-001…015) | Intents ≠ attempts ≠ provider events; webhook dedupe by provider+event id; refunds capped; sandbox adapter | ⏳ domain core |
 | Trust (TRU-001…010) | Identity/authority/asset/inspection distinct; evidence private + access-logged | ⬜ |
 | Reviews | Only after qualifying completed booking/deal | ⬜ |
-| Notifications | From persisted events/outbox, never request memory | ⬜ |
-| Ops (OPS-001…010) | RBAC-guarded admin; every privileged action audited; no impersonation in v1 | ⬜ |
+| Notifications | From persisted events/outbox, never request memory | 🔶 APK permission ask + consent shipped (2026-12-13); delivery pending ADR-002 push credentials |
+| Ops (OPS-001…010) | RBAC-guarded admin; every privileged action audited; no impersonation in v1 | ✅ listing approval queue (2026-12-13: /ops/listing-reviews + publish/reject; staff listing.publish grant added) |
+
+> **2026-12-13 fix batch** (`docs/session-2026-12-13-fix-batch.md`): 404
+> poster on related listings (absolute cover URLs on every payload via
+> `apps/api/src/common/media.ts`), cancel bookings (ownership-derived
+> side, web + APK UI), admin approval queue, APK onboarding/permissions/
+> tabs/skeletons/messaging/recommendations/price-sort. Regression suites:
+> `media-covers` (9), `booking-cancel` API (5) + domain (18),
+> `admin-listing-reviews` (5), web `appDownload` lockstep (4), mobile
+> `api-contracts` (10); full API suite 92/92 green.
 
 ### §15.2 Mandatory transaction tests
 
