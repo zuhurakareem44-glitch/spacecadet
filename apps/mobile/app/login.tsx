@@ -77,6 +77,15 @@ export default function LoginScreen() {
         >
           <Text style={styles.primaryText}>{busy ? 'Signing in…' : 'Sign in'}</Text>
         </Pressable>
+
+        <Pressable
+          style={styles.secondary}
+          onPress={() => router.push('/register')}
+          accessibilityRole="button"
+          accessibilityLabel="No account yet? Create one"
+        >
+          <Text style={styles.secondaryText}>No account yet? Create one</Text>
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -121,4 +130,11 @@ const styles = StyleSheet.create({
   primaryPressed: { backgroundColor: colors.primaryHover },
   primaryDisabled: { opacity: 0.6 },
   primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
+  secondary: {
+    minHeight: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: spacing.md,
+  },
+  secondaryText: { color: colors.primary, fontWeight: '700', fontSize: 15 },
 });

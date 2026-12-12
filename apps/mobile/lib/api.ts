@@ -10,10 +10,49 @@ import Constants from 'expo-constants';
 const TOKEN_KEY = 'spacecadet_access_token';
 const USER_KEY = 'spacecadet_user';
 
-const BASE_URL: string =
-  (Constants.expoConfig?.extra?.['apiBaseUrl'] as string | undefined) ??
-  (process.env['EXPO_PUBLIC_API_BASE_URL'] as string | undefined) ??
-  'http://10.0.2.2:4000/api/v1'; // Android emulator → host localhost
+/**
+ * Resolve the API base URL defensively: EAS/CI env values sometimes carry
+ * trailing whitespace (a single stray space in the Render/Vercel dashboard
+ * took the live web marketplace down — see commit 3205685), and a trailing
+ * slash would double every path segment. Trim both. The image origin is
+ * derived from the same value so cover/object keys (which the API returns
+ * as web-relative paths like `/catalogue/.../01-cover.jpg`) resolve against
+ * the deployed web app — the API itself 404s those paths.
+ */
+function resolveBaseUrl(): string {
+  const raw =
+    (Constants.expoConfig?.extra?.['apiBaseUrl'] as string | undefined) ??
+    (process.env['EXPO_PUBLIC_API_BASE_URL'] as string | undefined) ??
+    'http://10.0.2.2:4000/api/v1'; // Android emulator → host localhost
+  return (raw ?? '').trim().replace(/\/+$/, '');
+}
+
+const BASE_URL: string = resolveBaseUrl();
+
+/**
+ * Origin that serves static/media objects. Web-relative cover paths are
+ * served by the web deployment (apps/web/public), not the API, so prepend
+ * the web origin. Configurable via EXPO_PUBLIC_WEB_BASE_URL / extra.webBaseUrl;
+ * defaults match the current Vercel production alias.
+ */
+function resolveWebOrigin(): string {
+  const raw =
+    (Constants.expoConfig?.extra?.['webBaseUrl'] as string | undefined) ??
+    (process.env['EXPO_PUBLIC_WEB_BASE_URL'] as string | undefined) ??
+    'https://spacecadet-reg-a939.vercel.app';
+  return (raw ?? '').trim().replace(/\/+$/, '');
+}
+
+const WEB_ORIGIN: string = resolveWebOrigin();
+
+/** Turn an API-returned object/cover key into a loadable absolute URI. */
+export function mediaUri(objectKey: string | null | undefined): string | null {
+  if (!objectKey) return null;
+  const key = objectKey.trim();
+  if (!key) return null;
+  if (/^https?:\/\//i.test(key)) return key;
+  return `${WEB_ORIGIN}${key.startsWith('/') ? '' : '/'}${key}`;
+}
 
 export interface MobileOffer {
   id: string;
@@ -107,6 +146,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const mobileApi = {
   baseUrl: BASE_URL,
+  webOrigin: WEB_ORIGIN,
+  mediaUri,
   search(params: { q?: string; category?: string; sort?: string; limit?: number }) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') qs.set(k, String(v));
@@ -118,7 +159,25 @@ export const mobileApi = {
   login(email: string, password: string) {
     return request<{ accessToken: string; user: SessionUser }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+  },
+  /**
+   * Create an account in-app (POST /auth/register). The installed APK must
+   * be able to onboard a first-time user without the website — login alone
+   * dead-ends anyone who has never registered on web. Mirrors the web
+   * register contract (accountKind customer/seller).
+   */
+  register(input: { email: string; password: string; displayName: string; phone?: string; accountKind?: 'customer' | 'seller' }) {
+    return request<{ accessToken: string; user: SessionUser }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: input.email.trim(),
+        password: input.password,
+        displayName: input.displayName.trim(),
+        ...(input.phone?.trim() ? { phone: input.phone.trim() } : {}),
+        ...(input.accountKind ? { accountKind: input.accountKind } : {}),
+      }),
     });
   },
   placeHold(offerId: string, body: { startsAt: string; endsAt: string }) {

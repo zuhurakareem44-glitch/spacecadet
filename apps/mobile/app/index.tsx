@@ -17,7 +17,7 @@ import {
   View,
 } from 'react-native';
 import { Link } from 'expo-router';
-import { mobileApi, type MobileListing } from '../lib/api';
+import { mediaUri, mobileApi, type MobileListing } from '../lib/api';
 import { STRINGS, getLocale, setLocale as persistLocale, type Locale } from '../lib/i18n';
 import { brand, colors, neutral, radius, semantic, spacing } from '../lib/theme';
 import {
@@ -63,10 +63,12 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   equipment: <IconWrench size={26} color={brand.emerald} />,
 };
 
-/** Cover image key if the API provides one on the summary (defensive). */
+/** Cover image key if the API provides one on the summary (defensive).
+ *  The API returns web-relative paths (/catalogue/...jpg) — resolved to an
+ *  absolute URI via mediaUri() so the native Image can actually load them. */
 function coverOf(item: MobileListing): string | null {
   const v = (item as unknown as { coverObjectKey?: string | null }).coverObjectKey;
-  return typeof v === 'string' && v !== '' ? v : null;
+  return typeof v === 'string' && v !== '' ? mediaUri(v) : null;
 }
 
 function formatMobilePrice(amountMinor: string, currency: string, priceUnit: string): string {
@@ -264,6 +266,7 @@ export default function ExploreScreen() {
 
       <View style={styles.footerNav}>
         <Link href="/login" style={styles.footerLink} accessibilityLabel={t.signIn}>{t.signIn}</Link>
+        <Link href="/register" style={styles.footerLink} accessibilityLabel={sw ? 'Fungua akaunti' : 'Create account'}>{sw ? 'Fungua akaunti' : 'Create account'}</Link>
         <Link href="/account" style={styles.footerLink} accessibilityLabel={t.mySpace}>{t.mySpace}</Link>
       </View>
     </View>

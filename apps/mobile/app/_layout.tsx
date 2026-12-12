@@ -28,6 +28,7 @@ export default function RootLayout() {
           <Stack.Screen name="index" options={{ title: 'SpaceCadet' }} />
           <Stack.Screen name="listing/[id]" options={{ title: 'Listing' }} />
           <Stack.Screen name="login" options={{ title: 'Sign in' }} />
+          <Stack.Screen name="register" options={{ title: 'Create account' }} />
           <Stack.Screen name="account" options={{ title: 'My SpaceCadet' }} />
         </Stack>
         <BottomNav />

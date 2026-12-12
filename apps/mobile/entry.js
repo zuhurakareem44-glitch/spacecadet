@@ -1,9 +1,17 @@
-// Metro entry shim.
-// Expo Router's real entry lives in the hoisted pnpm store at the monorepo
-// root (../../node_modules/.pnpm/.../expo-router/entry.js). Gradle's
-// BundleHermesCTask relativizes --entry-file against the project root on
-// Windows, producing ../../node_modules/... paths that Metro (whose root
-// Expo CLI sets to the workspace root) cannot resolve. Keeping the entry
-// file inside apps/mobile makes the relative path trivial (./entry.js)
-// while this shim forwards to the real router entry.
-export * from 'expo-router/entry';
+// Metro entry shim — the JS entry point of the installed app.
+//
+// History: this file used to `export * from 'expo-router/entry'` to forward
+// to Expo Router's real entry in the hoisted pnpm store. That forwarding was
+// fragile on Windows: Gradle's BundleHermesCTask relativizes --entry-file
+// against the project root, and any resolution failure here produced an
+// empty/missing bundle — the APK installed fine but white-screened/crashed
+// on launch ("Application ... has stopped" / blank screen) because no JS
+// ever registered the "main" component.
+//
+// Fix: import Expo Router's entry for its side effect (it registers the
+// root component via expo-router/entry-classic) and re-export nothing.
+// Metro resolves 'expo-router/entry' relative to THIS file inside
+// apps/mobile, so the Windows relative-path trap in build.gradle no longer
+// applies, and the app boots regardless of which physical path Gradle
+// hands Metro.
+import 'expo-router/entry';

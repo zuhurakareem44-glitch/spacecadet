@@ -6,6 +6,10 @@
     <item name="android:statusBarColor">#F8FAF7</item>
   </style>
   <style name="Theme.App.SplashScreen" parent="AppTheme">
-    <item name="android:windowBackground">@drawable/ic_launcher_background</item>
+    <!-- Launch window: splash background colour with the SpaceCadet mark
+         centred, so the app opens on the brand instead of a blank screen.
+         (The forest tile itself is the launcher icon; here the mark sits
+         on the light splash surface.) -->
+    <item name="android:windowBackground">@drawable/splash_background</item>
   </style>
 </resources>

@@ -1,5 +1,7 @@
 <resources>
   <color name="splashscreen_background">#F8FAF7</color>
-  <color name="colorPrimary">#023c69</color>
+  <color name="colorPrimary">#075C3B</color>
   <color name="colorPrimaryDark">#F8FAF7</color>
+  <!-- Adaptive-icon background layer (forest, matches brand tile). -->
+  <color name="ic_launcher_background">#075C3B</color>
 </resources>

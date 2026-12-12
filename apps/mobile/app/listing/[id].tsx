@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { getToken, mobileApi, type MobileListing } from '../../lib/api';
+import { getToken, mediaUri, mobileApi, type MobileListing } from '../../lib/api';
 import { STRINGS, getLocale, type Locale } from '../../lib/i18n';
 import { colors, neutral, radius, semantic, spacing } from '../../lib/theme';
 import { IconAlert, IconCheck, IconFlag, IconHeart, IconHeartFilled, IconImage } from '../../lib/icons';
@@ -156,7 +156,7 @@ export default function ListingScreen() {
 
   const offer = listing.offers[0];
   const published = listing.status === 'published';
-  const cover = listing.media.find((m) => m.moderationState === 'approved' && m.objectKey)?.objectKey ?? null;
+  const cover = mediaUri(listing.media.find((m) => m.moderationState === 'approved' && m.objectKey)?.objectKey ?? null);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

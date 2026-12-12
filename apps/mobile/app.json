@@ -6,7 +6,10 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
     "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
       "backgroundColor": "#F8FAF7"
     },
     "assetBundlePatterns": ["**/*"],
@@ -17,6 +20,7 @@
     "android": {
       "package": "tz.spacecadet.app",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#075C3B"
       },
       "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"]

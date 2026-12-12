@@ -9,7 +9,14 @@ def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
  * By default you don't need to apply any configuration, just uncomment the lines you need.
  */
 react {
-    entryFile = file(["node", "-e", "require('expo/scripts/resolveAppEntry')", projectRoot, "android", "absolute"].execute(null, rootDir).text.trim())
+    // Pin the bundle entry to the in-project shim (apps/mobile/entry.js).
+    // Expo's resolveAppEntry previously walked up to the hoisted pnpm store
+    // root; on Windows Gradle then relativized --entry-file into a
+    // ../../node_modules/... path Metro could not resolve, silently
+    // producing an empty bundle — APK installed, app crashed/white-screened
+    // on launch. The shim lives inside the project so the relative path is
+    // always trivially resolvable.
+    entryFile = file(projectRoot + "/entry.js")
     reactNativeDir = new File(["node", "--print", "require.resolve('react-native/package.json')"].execute(null, rootDir).text.trim()).getParentFile().getAbsoluteFile()
     hermesCommand = new File(["node", "--print", "require.resolve('react-native/package.json')"].execute(null, rootDir).text.trim()).getParentFile().getAbsolutePath() + "/sdks/hermesc/%OS-BIN%/hermesc"
     codegenDir = new File(["node", "--print", "require.resolve('@react-native/codegen/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim()).getParentFile().getAbsoluteFile()

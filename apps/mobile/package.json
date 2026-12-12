@@ -2,7 +2,7 @@
   "name": "@spacecadet/mobile",
   "version": "0.1.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "./entry.js",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
