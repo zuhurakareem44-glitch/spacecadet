@@ -19,3 +19,6 @@ render.yaml.local
 
 .vercel
 .env*
+!.env.example
+# Seeded demo-account credentials — local only, never commit
+SEEDED-ACCOUNTS.md

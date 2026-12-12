@@ -37,7 +37,7 @@ const apiEnv = [
   'AUTH_DEV_ADAPTER_ENABLED=true',
   'ALLOW_DEV_ADAPTER_IN_PRODUCTION=true',
   `AUTH_DEV_SECRET=${env.AUTH_DEV_SECRET}`,
-  'CORS_ORIGINS=https://spacecadet.vercel.app,http://localhost:3000',
+  'CORS_ORIGINS=https://spacecadet-reg-a939.vercel.app,https://spacecadet.vercel.app,http://localhost:3000',
   'PAYMENT_PROVIDER=sandbox',
 ];
 
