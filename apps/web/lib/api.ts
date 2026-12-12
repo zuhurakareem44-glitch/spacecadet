@@ -6,10 +6,14 @@
  */
 import type { CurrencyCode } from '@spacecadet/domain';
 
-const BASE_URL =
+// Trim defensively: env vars pasted into Vercel/Render dashboards routinely
+// pick up a trailing space, which turned every fetch into
+// ".../api/v1%20/listings" → 400 and took the live marketplace down.
+const rawBaseUrl =
   process.env['NEXT_PUBLIC_API_BASE_URL'] ??
   process.env['API_BASE_URL'] ??
   'http://localhost:4000/api/v1';
+const BASE_URL = rawBaseUrl.trim().replace(/\/+$/, '');
 
 export interface ApiOffer {
   id: string;
