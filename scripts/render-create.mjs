@@ -20,6 +20,9 @@ for (const file of ['.env.local', '.env']) {
 const need = ['DATABASE_URL', 'DIRECT_URL', 'AUTH_DEV_SECRET'];
 for (const k of need) if (!env[k]) { console.error(`Missing ${k} in .env.local`); process.exit(2); }
 
+// NOTE: Render can only fetch this repo if (a) it's public, or (b) Render's
+// GitHub App is installed on it. Private + unconnected = "invalid or
+// unfetchable" 400 from the API (hit 2026-12-12).
 const REPO = 'https://github.com/zuhurakareem44-glitch/spacecadet';
 const REGION = 'frankfurt';
 
@@ -51,7 +54,9 @@ const apiArgs = [
   '--region', REGION,
   '--plan', 'starter',
   '--root-directory', '.',
-  '--build-command', 'corepack enable && pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/api build',
+  // NOTE: no `corepack enable` — Render's build image has a read-only
+  // /usr/bin (EROFS unlink '/usr/bin/pnpm') and pnpm is preinstalled.
+  '--build-command', 'pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/api build',
   '--start-command', 'node apps/api/dist/main.js',
   '--health-check-path', '/api/v1/health',
   '--confirm',
@@ -86,7 +91,7 @@ const workerArgs = [
   '--region', REGION,
   '--plan', 'starter',
   '--root-directory', '.',
-  '--build-command', 'corepack enable && pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/worker build',
+  '--build-command', 'pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/worker build',
   '--start-command', 'node apps/worker/dist/main.js',
   '--confirm',
   '-o', 'json',

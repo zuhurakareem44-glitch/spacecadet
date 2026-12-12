@@ -27,8 +27,10 @@ concurrency:
 env:
   # The installed app must talk to the production API, never a dev host.
   # EXPO_PUBLIC_* vars are inlined into the JS bundle at build time.
-  EXPO_PUBLIC_API_BASE_URL: https://spacecadet-api.onrender.com/api/v1
-  API_BASE_URL: https://spacecadet-api.onrender.com/api/v1
+  # Service lives at spacecadet-api-kn54.onrender.com (Render assigned the
+  # suffixed subdomain; the bare spacecadet-api name was already taken).
+  EXPO_PUBLIC_API_BASE_URL: https://spacecadet-api-kn54.onrender.com/api/v1
+  API_BASE_URL: https://spacecadet-api-kn54.onrender.com/api/v1
 
 jobs:
   build-apk:
