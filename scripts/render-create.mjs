@@ -40,7 +40,10 @@ const apiEnv = [
   'AUTH_DEV_ADAPTER_ENABLED=true',
   'ALLOW_DEV_ADAPTER_IN_PRODUCTION=true',
   `AUTH_DEV_SECRET=${env.AUTH_DEV_SECRET}`,
-  'CORS_ORIGINS=https://spacecadet-reg-a939.vercel.app,https://spacecadet.vercel.app,http://localhost:3000',
+  // Production alias is spacecadet-sigma.vercel.app (Vercel renames it);
+  // main.ts also allows any https://*.vercel.app origin, so this list is
+  // belt-and-braces for non-Vercel hosts + localhost.
+  'CORS_ORIGINS=https://spacecadet-sigma.vercel.app,https://spacecadet-reg-a939.vercel.app,https://spacecadet.vercel.app,http://localhost:3000',
   'PAYMENT_PROVIDER=sandbox',
 ];
 

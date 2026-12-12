@@ -20,11 +20,46 @@ async function bootstrap(): Promise<void> {
     rawBody: true,
   });
 
+  // CORS: explicit origins from CORS_ORIGINS (comma-separated, Render env)
+  // PLUS any https://*.vercel.app deployment. Vercel hands out a new
+  // immutable subdomain per deploy and renames the production alias
+  // (spacecadet.vercel.app → spacecadet-reg-a939 → spacecadet-sigma …);
+  // an exact-match allowlist went stale each rename and silently blocked
+  // every browser write (register/login) from the live site while
+  // server-side calls kept working. Credentialed CORS cannot use "*", so
+  // we reflect only allowlisted origins; non-browser clients (no Origin)
+  // are unaffected. Tighten once a custom domain is attached by setting
+  // CORS_STRICT_VERCEL=false or a narrower CORS_ORIGINS.
+  const corsOrigins = (process.env['CORS_ORIGINS'] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const defaultOrigins = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+  const allowVercelPreviews = process.env['CORS_ALLOW_VERCEL_PREVIEWS'] !== 'false';
   app.enableCors({
-    origin: process.env['CORS_ORIGINS']?.split(',').map((s) => s.trim()).filter(Boolean) ?? [
-      'http://localhost:3000',
-      'http://127.0.0.1:3000',
-    ],
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      if (!origin) return callback(null, true);
+      if (corsOrigins.includes(origin) || defaultOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      if (allowVercelPreviews) {
+        try {
+          const url = new URL(origin);
+          if (
+            url.protocol === 'https:' &&
+            (url.hostname.endsWith('.vercel.app') || url.hostname === 'vercel.app')
+          ) {
+            return callback(null, true);
+          }
+        } catch {
+          /* malformed Origin — fall through to deny */
+        }
+      }
+      return callback(null, false);
+    },
     credentials: true,
   });
 
