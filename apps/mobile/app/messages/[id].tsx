@@ -16,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getToken, mobileApi, type MobileThread, type MobileThreadMessage } from '../../lib/api';
 import { getLocale, STRINGS, type Locale } from '../../lib/i18n';
 import { ThreadSkeleton } from '../../lib/Skeletons';
@@ -39,6 +40,7 @@ export default function ThreadScreen() {
   const [locale, setLocaleState] = useState<Locale>('en');
   const t = STRINGS[locale];
   const sw = locale === 'sw';
+  const insets = useSafeAreaInsets();
   const aliveRef = useRef(true);
   const lastSeenRef = useRef<string>('1970-01-01T00:00:00.000Z');
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -197,6 +199,19 @@ export default function ThreadScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={[styles.headerBar, { paddingTop: Math.max(insets.top, spacing.sm) }]}>
+        <Pressable
+          style={({ pressed }) => [styles.backBtn, pressed ? styles.backPressed : null]}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/messages'))}
+          accessibilityRole="button"
+          accessibilityLabel={sw ? 'Nyuma kwenye ujumbe' : 'Back to messages'}
+        >
+          <Text style={styles.backChevron}>‹</Text>
+        </Pressable>
+        <Text style={styles.headerBarTitle} numberOfLines={1}>
+          {sw ? 'Mazungumzo' : 'Conversation'}
+        </Text>
+      </View>
       <View style={styles.header}>
         <Text style={styles.headerName} numberOfLines={1}>
           {counterparty?.displayName ?? (sw ? 'Muuzaji' : 'Seller')}
@@ -284,6 +299,20 @@ export default function ThreadScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.page },
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backPressed: { opacity: 0.7 },
+  backChevron: { fontSize: 30, lineHeight: 32, color: colors.primary, fontWeight: '700' },
+  headerBarTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   header: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,

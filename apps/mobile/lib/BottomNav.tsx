@@ -17,7 +17,7 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getToken, mobileApi } from './api';
+import { getToken, mobileApi, subscribeSession } from './api';
 import { STRINGS, getLocale, type Locale } from './i18n';
 import { brand, colors, neutral, spacing } from './theme';
 import { IconCalendar, IconCompass, IconHeart, IconMessage, IconUser } from './icons';
@@ -38,14 +38,22 @@ export function BottomNav() {
 
   useEffect(() => {
     let alive = true;
-    void getToken().then((token) => {
-      if (alive) setSignedIn(Boolean(token));
-    });
+    const refresh = () => {
+      void getToken().then((token) => {
+        if (alive) setSignedIn(Boolean(token));
+      });
+    };
+    refresh();
     void getLocale().then((l) => {
       if (alive) setLocale(l);
     });
+    // React in the same tick as login/logout (saveSession/clearSession
+    // emit) — route-change-only checks raced the navigation and could
+    // leave the tab bar and signed-out footer visible together.
+    const unsubscribe = subscribeSession(refresh);
     return () => {
       alive = false;
+      unsubscribe();
     };
   }, [pathname]);
 

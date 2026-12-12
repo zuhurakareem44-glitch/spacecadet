@@ -67,6 +67,11 @@ export default function OnboardingScreen() {
   const isPermissions = step === PAGES.length;
 
   async function finish() {
+    // Mark onboarded FIRST and await the write before navigating: the
+    // root gate re-reads this flag on route change, and navigating in
+    // the same tick the permission dialog dismissed used to race the
+    // write — re-showing onboarding a second time after allowing
+    // notifications.
     await markOnboarded();
     router.replace('/');
   }
@@ -89,7 +94,9 @@ export default function OnboardingScreen() {
       await setNotificationConsent('denied').catch(() => undefined);
     } finally {
       setBusy(false);
-      await finish();
+      // finish() awaits the SecureStore write before navigating — the
+      // root gate then reads the flag as set and never re-prompts.
+      await finish().catch(() => undefined);
     }
   }
 

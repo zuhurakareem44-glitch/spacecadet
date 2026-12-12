@@ -47,7 +47,9 @@ jobs:
       - name: Build web
         run: pnpm --filter @spacecadet/web build
 
+      # GITHUB_TOKEN is supplied by the platform. (An earlier revision
+      # passed it via a custom `env:` block, which suppressed the
+      # licensed-action path and made gitleaks die with
+      # "stderr is not empty" / exit 1 after ~2m on otherwise-green runs.)
       - name: Secret scan (gitleaks)
         uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

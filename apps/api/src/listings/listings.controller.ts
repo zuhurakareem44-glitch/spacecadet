@@ -120,11 +120,11 @@ export class ListingsController {
     return this.listings.reportListing(principal, id, parseBody(reportSchema, body));
   }
 
-  @Get(':id/related')
+  @Get(':idOrSlug/related')
   @Public()
-  @ApiOperation({ summary: 'Related published listings (same category)' })
-  related(@Param('id') id: string) {
-    return this.listings.relatedListings(id);
+  @ApiOperation({ summary: 'Related published listings (same category; accepts UUID or slug)' })
+  related(@Param('idOrSlug') idOrSlug: string) {
+    return this.listings.relatedListings(idOrSlug);
   }
 
   @Post(':id/media-intents')

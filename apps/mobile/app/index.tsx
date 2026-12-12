@@ -28,7 +28,7 @@ import {
   View,
 } from 'react-native';
 import { Link } from 'expo-router';
-import { getToken, mediaUri, mobileApi, type MobileListing } from '../lib/api';
+import { getToken, mediaUri, mobileApi, subscribeSession, type MobileListing } from '../lib/api';
 import { STRINGS, getLocale, setLocale as persistLocale, type Locale, type MobileStrings } from '../lib/i18n';
 import { ListingCardSkeleton, ListingFeedSkeleton } from '../lib/Skeletons';
 import { brand, colors, neutral, radius, semantic, spacing } from '../lib/theme';
@@ -143,6 +143,9 @@ export default function ExploreScreen() {
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState<SortKey>('newest');
   const [locale, setLocaleState] = useState<Locale>('en');
+  // Search tools collapsed by default: the hero + feed get the space,
+  // and the search panel opens from the compact search bar.
+  const [searchOpen, setSearchOpen] = useState(false);
   const t = STRINGS[locale];
   const sw = locale === 'sw';
   const searching = query.trim() !== '' || category !== '' || sort !== 'newest';
@@ -207,72 +210,94 @@ export default function ExploreScreen() {
             ))}
           </View>
         </View>
+
+        {/* Compact search entry. Tapping opens the full search tools
+            (input, categories, sort) below — collapsed by default so the
+            feed gets the screen. The query text stays visible here. */}
+        <Pressable
+          style={({ pressed }) => [styles.searchPill, styles.searchEntry, pressed ? styles.chipPressed : null]}
+          onPress={() => setSearchOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: searchOpen }}
+          accessibilityLabel={searchOpen ? (sw ? 'Funga utafutaji' : 'Collapse search') : (sw ? 'Fungua utafutaji' : 'Expand search')}
+        >
+          <IconSearch size={19} color={neutral[500]} />
+          <Text style={[styles.searchEntryText, query ? styles.searchEntryTextActive : null]} numberOfLines={1}>
+            {query || t.searchPlaceholder}
+          </Text>
+          <Text style={styles.searchChevron}>{searchOpen ? '▾' : '▸'}</Text>
+        </Pressable>
       </View>
 
-      {/* Search panel */}
-      <View style={styles.searchPill}>
-        <IconSearch size={19} color={neutral[500]} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder={t.searchPlaceholder}
-          placeholderTextColor={neutral[500]}
-          value={query}
-          onChangeText={setQuery}
-          onSubmitEditing={load}
-          returnKeyType="search"
-          accessibilityLabel={t.search}
-        />
-      </View>
+      {/* Collapsible search tools — collapsed by default for more feed
+          space. Opened from the compact search entry inside the hero. */}
+      {searchOpen ? (
+        <View>
+          <View style={styles.searchPill}>
+            <IconSearch size={19} color={neutral[500]} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder={t.searchPlaceholder}
+              placeholderTextColor={neutral[500]}
+              value={query}
+              onChangeText={setQuery}
+              onSubmitEditing={load}
+              returnKeyType="search"
+              accessibilityLabel={t.search}
+            />
+          </View>
 
-      <View style={styles.chips} accessibilityLabel={t.sortLabel}>
-        {CATEGORIES.map((c) => {
-          const active = category === c.slug;
-          const label = sw ? c.labelSw : c.label;
-          return (
+          <View style={styles.chips} accessibilityLabel={t.sortLabel}>
+            {CATEGORIES.map((c) => {
+              const active = category === c.slug;
+              const label = sw ? c.labelSw : c.label;
+              return (
+                <Pressable
+                  key={c.slug || 'all'}
+                  onPress={() => setCategory(c.slug)}
+                  style={({ pressed }) => [styles.chip, active ? styles.chipActive : null, pressed ? styles.chipPressed : null]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={label}
+                >
+                  <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Price sort buttons (explicit, in the search section) */}
+          <View style={styles.sortRow} accessibilityLabel={t.sortLabel}>
             <Pressable
-              key={c.slug || 'all'}
-              onPress={() => setCategory(c.slug)}
-              style={({ pressed }) => [styles.chip, active ? styles.chipActive : null, pressed ? styles.chipPressed : null]}
+              onPress={() => setSort('newest')}
+              style={({ pressed }) => [styles.sortBtn, sort === 'newest' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
               accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={label}
+              accessibilityState={{ selected: sort === 'newest' }}
+              accessibilityLabel={t.newest}
             >
-              <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{label}</Text>
+              <Text style={[styles.sortBtnText, sort === 'newest' ? styles.sortBtnTextActive : null]}>{t.newest}</Text>
             </Pressable>
-          );
-        })}
-      </View>
-
-      {/* Price sort buttons (explicit, in the search section) */}
-      <View style={styles.sortRow} accessibilityLabel={t.sortLabel}>
-        <Pressable
-          onPress={() => setSort('newest')}
-          style={({ pressed }) => [styles.sortBtn, sort === 'newest' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
-          accessibilityRole="button"
-          accessibilityState={{ selected: sort === 'newest' }}
-          accessibilityLabel={t.newest}
-        >
-          <Text style={[styles.sortBtnText, sort === 'newest' ? styles.sortBtnTextActive : null]}>{t.newest}</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => togglePriceSort('price_asc')}
-          style={({ pressed }) => [styles.sortBtn, sort === 'price_asc' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
-          accessibilityRole="button"
-          accessibilityState={{ selected: sort === 'price_asc' }}
-          accessibilityLabel={t.priceUp}
-        >
-          <Text style={[styles.sortBtnText, sort === 'price_asc' ? styles.sortBtnTextActive : null]}>{t.priceUp}</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => togglePriceSort('price_desc')}
-          style={({ pressed }) => [styles.sortBtn, sort === 'price_desc' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
-          accessibilityRole="button"
-          accessibilityState={{ selected: sort === 'price_desc' }}
-          accessibilityLabel={t.priceDown}
-        >
-          <Text style={[styles.sortBtnText, sort === 'price_desc' ? styles.sortBtnTextActive : null]}>{t.priceDown}</Text>
-        </Pressable>
-      </View>
+            <Pressable
+              onPress={() => togglePriceSort('price_asc')}
+              style={({ pressed }) => [styles.sortBtn, sort === 'price_asc' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: sort === 'price_asc' }}
+              accessibilityLabel={t.priceUp}
+            >
+              <Text style={[styles.sortBtnText, sort === 'price_asc' ? styles.sortBtnTextActive : null]}>{t.priceUp}</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => togglePriceSort('price_desc')}
+              style={({ pressed }) => [styles.sortBtn, sort === 'price_desc' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: sort === 'price_desc' }}
+              accessibilityLabel={t.priceDown}
+            >
+              <Text style={[styles.sortBtnText, sort === 'price_desc' ? styles.sortBtnTextActive : null]}>{t.priceDown}</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
 
       {loading ? (
         <ListingFeedSkeleton count={3} />
@@ -319,17 +344,26 @@ export default function ExploreScreen() {
 }
 
 function SignedOutFooter({ sw, t }: { sw: boolean; t: MobileStrings }) {
-  const [signedIn, setSignedIn] = useState(false);
+  // null = unknown yet. While unknown, render NOTHING (never flash the
+  // signed-out links), then subscribe so login/logout removes them in
+  // the same tick the session changes — the Sign in / Create account
+  // row must never sit on top of the signed-in bottom navigation.
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => {
     let alive = true;
-    void getToken().then((token) => {
-      if (alive) setSignedIn(Boolean(token));
-    });
+    const refresh = () => {
+      void getToken().then((token) => {
+        if (alive) setSignedIn(Boolean(token));
+      });
+    };
+    refresh();
+    const unsubscribe = subscribeSession(refresh);
     return () => {
       alive = false;
+      unsubscribe();
     };
   }, []);
-  if (signedIn) return null;
+  if (signedIn !== false) return null;
   return (
     <View style={styles.footerNav}>
       <Link href="/login" style={styles.footerLink} accessibilityLabel={t.signIn}>{t.signIn}</Link>
@@ -349,11 +383,16 @@ const styles = StyleSheet.create({
     borderTopColor: brand.emerald,
     borderRadius: radius.sm,
     padding: spacing.xl,
-    // Requested: clear bottom padding on the top section so the search
-    // panel never crowds the hero copy.
-    paddingBottom: spacing['2xl'],
-    marginBottom: spacing['2xl'],
+    // Requested: generous bottom padding on the top section so the search
+    // entry never crowds the hero copy and the block breathes before the
+    // feed starts.
+    paddingBottom: spacing['3xl'],
+    marginBottom: spacing['3xl'],
   },
+  searchEntry: { marginTop: spacing['2xl'] },
+  searchEntryText: { flex: 1, fontSize: 16, color: neutral[500] },
+  searchEntryTextActive: { color: colors.text, fontWeight: '600' },
+  searchChevron: { fontSize: 16, color: neutral[500], fontWeight: '700' },
   heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   heroKicker: { color: brand.emerald, fontSize: 12, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
   heroTitle: { color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '800', marginTop: 4 },

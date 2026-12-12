@@ -228,6 +228,16 @@ export default function ListingScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Pressable
+        style={({ pressed }) => [styles.backLink, pressed ? styles.backPressed : null]}
+        onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        accessibilityRole="button"
+        accessibilityLabel={sw ? 'Nyuma' : 'Back'}
+      >
+        <IconChevronLeft size={19} color={colors.primary} />
+        <Text style={styles.backLinkText}>{sw ? 'Nyuma' : 'Back'}</Text>
+      </Pressable>
+
       <View style={styles.gallery}>
         {currentPhoto ? (
           <View>
@@ -441,6 +451,18 @@ export default function ListingScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.page },
   content: { padding: spacing.lg, paddingBottom: spacing['4xl'] },
+  backLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingRight: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  backPressed: { opacity: 0.7 },
+  backLinkText: { color: colors.primary, fontWeight: '700', fontSize: 15 },
   gallery: { marginBottom: spacing.lg },
   coverImage: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: neutral[100] },
   coverFallback: { alignItems: 'center', justifyContent: 'center', gap: spacing.xs, backgroundColor: '#F5FBE3' },

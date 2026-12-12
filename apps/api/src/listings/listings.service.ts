@@ -410,17 +410,38 @@ export class ListingsService {
     return detailed;
   }
 
-  /** Related listings: same category, published, excluding self (§3.3). */
-  async relatedListings(listingId: string, limit = 4) {
-    const self = await this.mustGetListing(listingId);
+  /**
+   * Resolve a listing by UUID or human slug. Clients (web detail pages,
+   * mobile deep links) address listings by slug everywhere — `related`
+   * must accept the same identifier or every slug-addressed caller 404s.
+   * Returns null instead of throwing so callers can choose 404 vs empty.
+   */
+  private async findListingRow(idOrSlug: string) {
+    const rows = await this.db
+      .select()
+      .from(listings)
+      .where(eq(listings.id, idOrSlug))
+      .catch(() => [] as Array<typeof listings.$inferSelect>);
+    if (rows[0]) return rows[0];
+    const bySlug = await this.db.select().from(listings).where(eq(listings.slug, idOrSlug));
+    return bySlug[0] ?? null;
+  }
+
+  /** Related listings: same category, published, excluding self (§3.3).
+   * Accepts UUID or slug (the web/mobile detail routes are slug-addressed);
+   * unknown identifiers return an empty list — never a 404/500 — so a
+   * stale deep link degrades to "no recommendations" instead of an error. */
+  async relatedListings(idOrSlug: string, limit = 4) {
+    const self = await this.findListingRow(idOrSlug);
+    if (!self) return [];
     const rows = await this.db
       .select()
       .from(listings)
       .where(and(eq(listings.status, 'published'), eq(listings.categorySlug, self.categorySlug)))
       .limit(12);
-    const others = rows.filter((r) => r.id !== listingId).slice(0, limit);
-    const detailed = await Promise.all(others.map((r) => this.getListing(r.id)));
-    return detailed;
+    const others = rows.filter((r) => r.id !== self.id).slice(0, limit);
+    const detailed = await Promise.all(others.map((r) => this.getListing(r.id).catch(() => null)));
+    return detailed.filter((d): d is NonNullable<typeof d> => d !== null);
   }
 
   /** File a report against a listing (Directive §5 — complaints pipeline). */

@@ -7,6 +7,24 @@
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
 
+/**
+ * Tiny pub/sub for session changes. BottomNav and the home footer's
+ * Sign in / Create account links must react IMMEDIATELY when a session is
+ * saved or cleared — checking once on mount left the signed-out footer
+ * rendered on top of the signed-in bottom navigation after login.
+ */
+type SessionListener = () => void;
+const sessionListeners = new Set<SessionListener>();
+export function subscribeSession(listener: SessionListener): () => void {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+function emitSessionChanged(): void {
+  for (const listener of sessionListeners) listener();
+}
+
 const TOKEN_KEY = 'spacecadet_access_token';
 const USER_KEY = 'spacecadet_user';
 
@@ -144,6 +162,9 @@ export interface MobileParty {
 export async function saveSession(token: string, user: SessionUser): Promise<void> {
   await SecureStore.setItemAsync(TOKEN_KEY, token);
   await SecureStore.setItemAsync(USER_KEY, JSON.stringify(user));
+  // Notify chrome (BottomNav, home footer) in the same tick so signed-out
+  // affordances disappear immediately — never on top of the tab bar.
+  emitSessionChanged();
 }
 
 export async function getToken(): Promise<string | null> {
@@ -163,6 +184,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 export async function clearSession(): Promise<void> {
   await SecureStore.deleteItemAsync(TOKEN_KEY);
   await SecureStore.deleteItemAsync(USER_KEY);
+  emitSessionChanged();
 }
 
 export class MobileApiError extends Error {

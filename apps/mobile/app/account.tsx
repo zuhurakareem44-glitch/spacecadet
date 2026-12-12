@@ -98,6 +98,16 @@ export default function AccountScreen() {
     return (
       <View style={styles.container}>
         <View style={styles.content}>
+          <Pressable
+            style={({ pressed }) => [styles.backLink, pressed ? styles.backPressed : null]}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            accessibilityRole="button"
+            accessibilityLabel={sw ? 'Nyuma' : 'Back'}
+          >
+            <Text style={styles.backChevron}>‹</Text>
+            <Text style={styles.backLinkText}>{sw ? 'Nyuma' : 'Back'}</Text>
+          </Pressable>
+          <Text style={styles.title}>{t.mySpace}</Text>
           <RowSkeleton count={3} />
         </View>
       </View>
@@ -111,6 +121,15 @@ export default function AccountScreen() {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} colors={[colors.primary]} />}
     >
+      <Pressable
+        style={({ pressed }) => [styles.backLink, pressed ? styles.backPressed : null]}
+        onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        accessibilityRole="button"
+        accessibilityLabel={sw ? 'Nyuma' : 'Back'}
+      >
+        <Text style={styles.backChevron}>‹</Text>
+        <Text style={styles.backLinkText}>{sw ? 'Nyuma' : 'Back'}</Text>
+      </Pressable>
       <Text style={styles.title}>{t.mySpace}</Text>
       <Text style={styles.sub}>{user.displayName} · {user.email}</Text>
 
@@ -277,6 +296,19 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.page },
   content: { padding: spacing.lg, paddingBottom: spacing['4xl'] },
+  backLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingRight: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  backPressed: { opacity: 0.7 },
+  backChevron: { fontSize: 26, lineHeight: 28, color: colors.primary, fontWeight: '700' },
+  backLinkText: { color: colors.primary, fontWeight: '700', fontSize: 15 },
   title: { fontSize: 28, lineHeight: 34, fontWeight: '800', color: colors.text },
   sub: { color: colors.textSecondary, marginTop: spacing.xs, fontSize: 15 },
   heading: { fontSize: 19, fontWeight: '700', color: colors.text, marginTop: spacing['2xl'], marginBottom: spacing.md },

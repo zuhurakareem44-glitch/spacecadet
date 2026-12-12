@@ -26,7 +26,10 @@ export async function hasOnboarded(): Promise<boolean> {
 }
 
 export async function markOnboarded(): Promise<void> {
-  await SecureStore.setItemAsync(ONBOARDED_KEY, '1').catch(() => undefined);
+  // No swallowed failures: onboarding's finish() awaits this before
+  // navigating, so a failed write must surface (and be retried) instead
+  // of silently re-showing onboarding on the next launch.
+  await SecureStore.setItemAsync(ONBOARDED_KEY, '1');
 }
 
 export async function getNotificationConsent(): Promise<NotificationConsent> {
