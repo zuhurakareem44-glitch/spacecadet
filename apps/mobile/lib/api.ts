@@ -31,9 +31,15 @@ const BASE_URL: string = resolveBaseUrl();
 
 /**
  * Origin that serves static/media objects. Web-relative cover paths are
- * served by the web deployment (apps/web/public), not the API, so prepend
- * the web origin. Configurable via EXPO_PUBLIC_WEB_BASE_URL / extra.webBaseUrl;
- * defaults match the current Vercel production alias.
+ * served by the web deployment (apps/web/public), not the API (the API
+ * origin 404s them — verified live), so prepend the web origin.
+ * Configurable via EXPO_PUBLIC_WEB_BASE_URL / extra.webBaseUrl; defaults
+ * match the current Vercel production alias.
+ *
+ * The API now emits ABSOLUTE cover URLs on every listing payload
+ * (see apps/api/src/common/media.ts), so mediaUri() is normally a no-op
+ * pass-through. It remains as the defensive fallback for older payloads
+ * that still carry web-relative keys — never against the API origin.
  */
 function resolveWebOrigin(): string {
   const raw =
@@ -71,6 +77,55 @@ export interface MobileListing {
   categorySlug: string;
   status: string;
   offers: MobileOffer[];
+  /** Absolute loadable poster URL (API-resolved) or null = designed fallback. */
+  coverObjectKey?: string | null;
+}
+
+export interface MobileMedia {
+  id: string;
+  objectKey?: string;
+  /** Absolute loadable URL resolved by the API. */
+  url?: string | null;
+  moderationState?: string;
+  isCover?: boolean;
+  sortOrder?: number;
+}
+
+/** One row in GET /conversations (same contract as web). */
+export interface MobileConversation {
+  id: string;
+  listingId: string | null;
+  listingTitle: string | null;
+  listingSlug: string | null;
+  categorySlug: string | null;
+  counterparty: { userId: string | null; displayName: string; partyId: string | null };
+  lastMessage: { id: string; body: string; senderUserId: string; createdAt: string; deleted: boolean } | null;
+  unreadCount: number;
+  otherTyping: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MobileThreadMessage {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  senderDisplayName: string;
+  body: string;
+  deleted: boolean;
+  clientMessageId: string | null;
+  mine: boolean;
+  createdAt: string;
+}
+
+export interface MobileThread {
+  id: string;
+  listing: { id: string; title: string | null; slug: string | null; categorySlug: string } | null;
+  participants: Array<{ userId: string | null; displayName: string; partyId: string | null; role: string }>;
+  messages: MobileThreadMessage[];
+  otherTyping: boolean;
+  blockedByMe: boolean;
+  iAmBlocked: boolean;
 }
 
 export interface SessionUser {
@@ -154,7 +209,53 @@ export const mobileApi = {
     return request<{ items: MobileListing[]; meta: { total: number } }>(`/listings?${qs.toString()}`);
   },
   getListing(idOrSlug: string) {
-    return request<MobileListing & { media: unknown[] }>(`/listings/${encodeURIComponent(idOrSlug)}`);
+    return request<MobileListing & { media: MobileMedia[] }>(`/listings/${encodeURIComponent(idOrSlug)}`);
+  },
+  /** Recommendations inside a listing (same category, published, ex-self). */
+  getRelated(listingId: string) {
+    return request<MobileListing[]>(`/listings/${encodeURIComponent(listingId)}/related`);
+  },
+  myRecent() {
+    return request<Array<MobileListing & { lastViewedAt?: string }>>('/listings/mine/recently-viewed');
+  },
+  /** Cancel one of MY bookings. The server derives customer vs seller from
+   * ownership — no `by` is sent (a wrong/absent side can never fake it). */
+  cancelBooking(bookingId: string, reason?: string) {
+    return request<{ id: string; status: string }>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    });
+  },
+  // ── Messaging (same contract as web; polling, no WebSocket in v1) ─────
+  conversations() {
+    return request<MobileConversation[]>('/conversations');
+  },
+  conversationUnreadCount() {
+    return request<{ count: number }>('/conversations/unread-count');
+  },
+  getConversation(id: string) {
+    return request<MobileThread>(`/conversations/${encodeURIComponent(id)}`);
+  },
+  pollMessages(id: string, sinceISO: string) {
+    return request<MobileThreadMessage[]>(`/conversations/${encodeURIComponent(id)}/messages?since=${encodeURIComponent(sinceISO)}`);
+  },
+  sendMessage(id: string, body: string, clientMessageId?: string) {
+    return request<MobileThreadMessage>(`/conversations/${encodeURIComponent(id)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(clientMessageId !== undefined ? { body, clientMessageId } : { body }),
+    });
+  },
+  markConversationRead(id: string) {
+    return request<{ ok: boolean; unreadCount: number }>(`/conversations/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+  pingTyping(id: string) {
+    return request<{ ok: boolean }>(`/conversations/${encodeURIComponent(id)}/typing`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
   },
   login(email: string, password: string) {
     return request<{ accessToken: string; user: SessionUser }>('/auth/login', {

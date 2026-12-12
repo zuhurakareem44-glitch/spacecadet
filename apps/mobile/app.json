@@ -3,7 +3,7 @@
     "name": "SpaceCadet",
     "slug": "spacecadet",
     "scheme": "spacecadet",
-    "version": "0.1.0",
+    "version": "0.1.6",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
@@ -23,9 +23,12 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#075C3B"
       },
-      "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"]
+      // POST_NOTIFICATIONS is required on Android 13+ before the system
+      // permission dialog can appear; first-launch onboarding asks for it
+      // in context (see app/onboarding.tsx + lib/prefs.ts).
+      "permissions": ["INTERNET", "ACCESS_NETWORK_STATE", "POST_NOTIFICATIONS"]
     },
-    "plugins": ["expo-router", "expo-secure-store"],
+    "plugins": ["expo-router", "expo-secure-store", "expo-notifications"],
     "experiments": {
       "typedRoutes": true
     },

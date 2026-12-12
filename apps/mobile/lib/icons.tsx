@@ -237,6 +237,53 @@ export function IconAlert({ size = 20, color = '#1D2420', strokeWidth = 2 }: Ico
   );
 }
 
+export function IconMessage({ size = 20, color = '#1D2420', strokeWidth = 2 }: IconProps) {
+  const s = strokeProps(color, strokeWidth);
+  return (
+    <IconCanvas size={size}>
+      <Path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" {...s} />
+    </IconCanvas>
+  );
+}
+
+export function IconSend({ size = 20, color = '#1D2420', strokeWidth = 2 }: IconProps) {
+  const s = strokeProps(color, strokeWidth);
+  return (
+    <IconCanvas size={size}>
+      <Path d="m22 2-7 20-4-9-9-4Z" {...s} />
+      <Path d="M22 2 11 13" {...s} />
+    </IconCanvas>
+  );
+}
+
+export function IconBell({ size = 20, color = '#1D2420', strokeWidth = 2 }: IconProps) {
+  const s = strokeProps(color, strokeWidth);
+  return (
+    <IconCanvas size={size}>
+      <Path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" {...s} />
+      <Path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" {...s} />
+    </IconCanvas>
+  );
+}
+
+export function IconChevronRight({ size = 20, color = '#1D2420', strokeWidth = 2 }: IconProps) {
+  const s = strokeProps(color, strokeWidth);
+  return (
+    <IconCanvas size={size}>
+      <Path d="m9 18 6-6-6-6" {...s} />
+    </IconCanvas>
+  );
+}
+
+export function IconChevronLeft({ size = 20, color = '#1D2420', strokeWidth = 2 }: IconProps) {
+  const s = strokeProps(color, strokeWidth);
+  return (
+    <IconCanvas size={size}>
+      <Path d="m15 18-6-6 6-6" {...s} />
+    </IconCanvas>
+  );
+}
+
 /** Forest tile with lime square orbit — identical geometry to web LogoMark. */
 export function LogoMark({ size = 32 }: { size?: number }) {
   return (

@@ -1,69 +1,53 @@
 /**
- * My SpaceCadet: saved listings + bookings with live server status —
- * offline never shows a fake success; refresh re-reads the API. Status
- * is always text + colour, never colour alone.
+ * Profile tab (My SpaceCadet identity): who you are, which parties you
+ * list as, organizations, notification consent, sign-out.
+ *
+ * Saved listings and bookings used to live HERE — which is why the Saved
+ * and Activity tabs (both pushing /account) "always opened the settings
+ * page". They now have their own routes (/saved, /activity); this screen
+ * keeps only profile duties and links across.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Link } from 'expo-router';
-import { clearSession, getSessionUser, mobileApi, type MobileListing, type MobileParty, type SessionUser } from '../lib/api';
-import { STRINGS, getLocale, type Locale } from '../lib/i18n';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Link, useRouter } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { clearSession, getSessionUser, mobileApi, type MobileParty, type SessionUser } from '../lib/api';
+import { STRINGS, getLocale, setLocale as persistLocale, type Locale } from '../lib/i18n';
+import { RowSkeleton } from '../lib/Skeletons';
+import { getNotificationConsent, setNotificationConsent } from '../lib/prefs';
 import { brand, colors, neutral, radius, semantic, spacing } from '../lib/theme';
-import { IconAlert, IconBuilding, IconPlus, IconUser } from '../lib/icons';
-
-interface BookingRow {
-  id: string;
-  status: string;
-  startsAt: string;
-  endsAt: string;
-  totalMinor: string;
-  currency: string;
-}
-
-function statusPill(status: string): { bg: string; fg: string } {
-  const s = status.toLowerCase();
-  if (s.includes('confirm') || s.includes('complete') || s.includes('paid')) return { bg: semantic.successSoft, fg: '#0C5C3E' };
-  if (s.includes('pending') || s.includes('hold') || s.includes('review')) return { bg: semantic.warningSoft, fg: '#7C4A08' };
-  if (s.includes('cancel') || s.includes('reject') || s.includes('fail')) return { bg: semantic.dangerSoft, fg: '#8F2B2B' };
-  return { bg: neutral[100], fg: neutral[700] };
-}
+import { IconAlert, IconBell, IconBuilding, IconCalendar, IconHeart, IconMessage, IconPlus, IconUser } from '../lib/icons';
 
 export default function AccountScreen() {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
-  const [bookings, setBookings] = useState<BookingRow[]>([]);
-  const [saved, setSaved] = useState<MobileListing[]>([]);
   const [parties, setParties] = useState<MobileParty[]>([]);
   const [showOrgForm, setShowOrgForm] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [orgBusy, setOrgBusy] = useState(false);
+  const [notifConsent, setNotifConsent] = useState<'granted' | 'denied' | 'not_asked'>('not_asked');
   const [locale, setLocaleState] = useState<Locale>('en');
   const t = STRINGS[locale];
+  const sw = locale === 'sw';
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [u, loc] = await Promise.all([getSessionUser(), getLocale()]);
+      const [u, loc, consent] = await Promise.all([getSessionUser(), getLocale(), getNotificationConsent()]);
       setLocaleState(loc);
+      setNotifConsent(consent);
       setUser(u);
       if (!u) {
         router.replace('/login');
         return;
       }
-      const [rows, savedRows, orgRows] = await Promise.all([
-        mobileApi.myBookings(),
-        mobileApi.mySaved().catch(() => [] as MobileListing[]),
-        mobileApi.myOrganizations().catch(() => [] as MobileParty[]),
-      ]);
-      setBookings(rows);
-      setSaved(savedRows);
+      const orgRows = await mobileApi.myOrganizations().catch(() => [] as MobileParty[]);
       setParties(orgRows);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load bookings');
+      setError(err instanceof Error ? err.message : 'Could not load your profile');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -73,6 +57,19 @@ export default function AccountScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function changeNotifications() {
+    const next = notifConsent === 'granted' ? 'denied' : 'granted';
+    if (next === 'granted') {
+      const res = await Notifications.requestPermissionsAsync().catch(() => null);
+      const granted = res?.status === 'granted';
+      await setNotificationConsent(granted ? 'granted' : 'denied');
+      setNotifConsent(granted ? 'granted' : 'denied');
+    } else {
+      await setNotificationConsent('denied');
+      setNotifConsent('denied');
+    }
+  }
 
   async function createOrg() {
     const name = orgName.trim();
@@ -99,9 +96,10 @@ export default function AccountScreen() {
 
   if (loading) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color={colors.primary} accessibilityLabel="Loading your SpaceCadet" />
-        <Text style={styles.loadingText}>Loading…</Text>
+      <View style={styles.container}>
+        <View style={styles.content}>
+          <RowSkeleton count={3} />
+        </View>
       </View>
     );
   }
@@ -123,11 +121,34 @@ export default function AccountScreen() {
         </View>
       ) : null}
 
-      <Text style={styles.heading}>You are listing as</Text>
+      <View style={styles.quickLinks}>
+        <Link href="/saved" asChild>
+          <Pressable style={styles.quickLink} accessibilityRole="link" accessibilityLabel={t.savedListings}>
+            <IconHeart size={18} color={colors.primary} />
+            <Text style={styles.quickLinkText}>{t.savedListings}</Text>
+          </Pressable>
+        </Link>
+        <Link href="/activity" asChild>
+          <Pressable style={styles.quickLink} accessibilityRole="link" accessibilityLabel={t.activity}>
+            <IconCalendar size={18} color={colors.primary} />
+            <Text style={styles.quickLinkText}>{t.activity}</Text>
+          </Pressable>
+        </Link>
+        <Link href="/messages" asChild>
+          <Pressable style={styles.quickLink} accessibilityRole="link" accessibilityLabel={t.messages}>
+            <IconMessage size={18} color={colors.primary} />
+            <Text style={styles.quickLinkText}>{t.messages}</Text>
+          </Pressable>
+        </Link>
+      </View>
+
+      <Text style={styles.heading}>{sw ? 'Unatangaza kama' : 'You are listing as'}</Text>
       {parties.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>
-            No listing parties loaded yet. Pull to refresh, or create an organization below.
+            {sw
+              ? 'Hakuna akaunti za matangazo zilizopakiwa bado. Vuta upya, au tengeneza shirika hapa chini.'
+              : 'No listing parties loaded yet. Pull to refresh, or create an organization below.'}
           </Text>
         </View>
       ) : (
@@ -143,7 +164,7 @@ export default function AccountScreen() {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.partyName} numberOfLines={1}>{p.displayName}</Text>
               <Text style={styles.meta}>
-                {p.kind === 'individual' ? 'Personal account' : `Organization · ${p.role}`}
+                {p.kind === 'individual' ? (sw ? 'Akaunti binafsi' : 'Personal account') : `Organization · ${p.role}`}
               </Text>
             </View>
           </View>
@@ -152,7 +173,7 @@ export default function AccountScreen() {
 
       {showOrgForm ? (
         <View style={styles.orgForm}>
-          <Text style={styles.inputLabel}>Business name</Text>
+          <Text style={styles.inputLabel}>{sw ? 'Jina la biashara' : 'Business name'}</Text>
           <TextInput
             style={styles.input}
             value={orgName}
@@ -170,7 +191,7 @@ export default function AccountScreen() {
               accessibilityRole="button"
               accessibilityState={{ disabled: orgBusy }}
             >
-              <Text style={styles.orgPrimaryText}>{orgBusy ? 'Creating…' : 'Create organization'}</Text>
+              <Text style={styles.orgPrimaryText}>{orgBusy ? 'Creating…' : sw ? 'Tengeneza shirika' : 'Create organization'}</Text>
             </Pressable>
             <Pressable
               style={styles.orgCancel}
@@ -178,7 +199,7 @@ export default function AccountScreen() {
               disabled={orgBusy}
               accessibilityRole="button"
             >
-              <Text style={styles.orgCancelText}>Cancel</Text>
+              <Text style={styles.orgCancelText}>{sw ? 'Ghairi' : 'Cancel'}</Text>
             </Pressable>
           </View>
         </View>
@@ -187,52 +208,57 @@ export default function AccountScreen() {
           style={({ pressed }) => [styles.addOrg, pressed ? styles.addOrgPressed : null]}
           onPress={() => setShowOrgForm(true)}
           accessibilityRole="button"
-          accessibilityLabel="Create an organization"
+          accessibilityLabel={sw ? 'Tengeneza shirika' : 'Create an organization'}
         >
           <IconPlus size={17} color={colors.primary} />
-          <Text style={styles.addOrgText}>Create an organization</Text>
+          <Text style={styles.addOrgText}>{sw ? 'Tengeneza shirika' : 'Create an organization'}</Text>
         </Pressable>
       )}
 
-      <Text style={styles.heading}>{t.savedListings}</Text>
-      {saved.length === 0 ? (
-        <Text style={styles.empty}>{t.noSaved}</Text>
-      ) : (
-        saved.map((s) => (
-          <Link key={s.id} href={`/listing/${s.slug ?? s.id}`} asChild>
-            <Pressable
-              style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
-              accessibilityRole="link"
-              accessibilityLabel={s.title}
-            >
-              <Text style={styles.cardTitle} numberOfLines={1}>{s.title}</Text>
-              <Text style={styles.meta}>{s.categorySlug.replace(/-/g, ' ')}</Text>
-            </Pressable>
-          </Link>
-        ))
-      )}
+      <Text style={styles.heading}>{sw ? 'Mapendeleo' : 'Preferences'}</Text>
 
-      <Text style={styles.heading}>{t.yourBookings}</Text>
-      {bookings.length === 0 ? (
-        <Text style={styles.empty}>{t.noBookings}</Text>
-      ) : (
-        bookings.map((b) => {
-          const pill = statusPill(b.status);
-          return (
-            <View key={b.id} style={styles.card}>
-              <View style={styles.bookingRow}>
-                <View style={[styles.pill, { backgroundColor: pill.bg }]}>
-                  <Text style={[styles.pillText, { color: pill.fg }]}>{b.status.replace(/_/g, ' ')}</Text>
-                </View>
-                <Text style={styles.total}>{b.totalMinor} {b.currency}</Text>
-              </View>
-              <Text style={styles.meta}>
-                {new Date(b.startsAt).toLocaleDateString()} → {new Date(b.endsAt).toLocaleDateString()}
-              </Text>
-            </View>
-          );
-        })
-      )}
+      <View style={styles.settingRow}>
+        <IconBell size={19} color={colors.primary} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.settingTitle}>{sw ? 'Arifa' : 'Notifications'}</Text>
+          <Text style={styles.meta}>
+            {notifConsent === 'granted'
+              ? (sw ? 'Imeruhusiwa — ujumbe na mabadiliko ya nafasi' : 'On — seller replies and booking updates')
+              : notifConsent === 'denied'
+                ? (sw ? 'Imezimwa — unaweza kuwasha wakati wowote' : 'Off — you can turn this on anytime')
+                : (sw ? 'Haijaombwa bado' : 'Not asked yet')}
+          </Text>
+        </View>
+        <Pressable
+          style={({ pressed }) => [styles.toggleBtn, pressed ? styles.togglePressed : null]}
+          onPress={() => void changeNotifications()}
+          accessibilityRole="button"
+          accessibilityState={{ selected: notifConsent === 'granted' }}
+          accessibilityLabel={sw ? 'Badilisha arifa' : 'Toggle notifications'}
+        >
+          <Text style={styles.toggleText}>
+            {notifConsent === 'granted' ? (sw ? 'Imezime' : 'Turn off') : sw ? 'Washa' : 'Turn on'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.settingRow}>
+        <Text style={[styles.settingTitle, { flex: 1 }]}>{sw ? 'Lugha' : 'Language'}</Text>
+        <View style={styles.langToggle} accessibilityRole="radiogroup" accessibilityLabel="Language">
+          {(['en', 'sw'] as Locale[]).map((l) => (
+            <Pressable
+              key={l}
+              onPress={() => { void persistLocale(l); setLocaleState(l); }}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: locale === l }}
+              accessibilityLabel={l === 'en' ? 'English' : 'Kiswahili'}
+              style={[styles.langBtn, locale === l ? styles.langBtnActive : null]}
+            >
+              <Text style={[styles.langBtnText, locale === l ? styles.langBtnTextActive : null]}>{l.toUpperCase()}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
 
       <Pressable
         style={({ pressed }) => [styles.signOut, pressed ? styles.signOutPressed : null]}
@@ -251,36 +277,31 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.page },
   content: { padding: spacing.lg, paddingBottom: spacing['4xl'] },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.page, gap: spacing.sm },
-  loadingText: { color: colors.textMuted, fontSize: 14 },
   title: { fontSize: 28, lineHeight: 34, fontWeight: '800', color: colors.text },
   sub: { color: colors.textSecondary, marginTop: spacing.xs, fontSize: 15 },
   heading: { fontSize: 19, fontWeight: '700', color: colors.text, marginTop: spacing['2xl'], marginBottom: spacing.md },
+  quickLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg },
+  quickLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surface,
+  },
+  quickLinkText: { color: colors.primary, fontWeight: '700', fontSize: 14 },
   empty: {
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.lg,
     padding: spacing.lg,
-    color: neutral[700],
-    fontSize: 15,
-    lineHeight: 21,
   },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    marginBottom: spacing.sm,
-  },
-  cardPressed: { opacity: 0.8 },
-  cardTitle: { fontWeight: '600', fontSize: 16, color: colors.text },
-  bookingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  pill: { borderRadius: radius.pill, paddingVertical: 3, paddingHorizontal: 10, overflow: 'hidden' },
-  pillText: { fontSize: 12, fontWeight: '700', textTransform: 'capitalize' },
+  emptyText: { color: neutral[700], fontSize: 15, lineHeight: 21 },
   meta: { color: colors.textSecondary, marginTop: spacing.xs, fontSize: 14 },
-  total: { fontWeight: '800', color: colors.text, fontSize: 16 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -323,7 +344,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   partyName: { fontWeight: '600', fontSize: 16, color: colors.text },
-  emptyText: { color: neutral[700], fontSize: 15, lineHeight: 21 },
   orgForm: {
     backgroundColor: brand.limeSoft,
     borderWidth: 1,
@@ -381,4 +401,40 @@ const styles = StyleSheet.create({
   },
   addOrgPressed: { opacity: 0.75 },
   addOrgText: { color: colors.primary, fontWeight: '700', fontSize: 15 },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    marginBottom: spacing.sm,
+    minHeight: 56,
+  },
+  settingTitle: { fontWeight: '700', fontSize: 16, color: colors.text },
+  toggleBtn: {
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.sm,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surface,
+  },
+  togglePressed: { backgroundColor: brand.limeSoft },
+  toggleText: { color: colors.primary, fontWeight: '700', fontSize: 14 },
+  langToggle: {
+    flexDirection: 'row',
+    backgroundColor: neutral[100],
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  langBtn: { minHeight: 36, justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 12 },
+  langBtnActive: { backgroundColor: colors.surface },
+  langBtnText: { color: colors.textSecondary, fontWeight: '700', fontSize: 12 },
+  langBtnTextActive: { color: colors.text },
 });

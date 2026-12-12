@@ -3,22 +3,34 @@
  * needs no account; prices always show currency + unit. Sharp search
  * panel, category chips, image-led cards with a designed fallback (never
  * fake photos), mode badge carried by text + colour.
+ *
+ * Fixes in this pass:
+ *  - hero top section has clear bottom padding before the search panel
+ *    (was cramped against the chips row);
+ *  - dedicated Price ↑ / Price ↓ sort buttons in the search section
+ *    (were present as chips but buried/unlabelled — now explicit buttons
+ *    with arrows that toggle asc/desc);
+ *  - skeleton cards while loading (was a bare spinner);
+ *  - a "Recommended for you" rail (newest published) above the feed;
+ *  - covers use the API's absolute coverObjectKey, falling back to the
+ *    designed category tile — never a 404 poster.
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Image,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { Link } from 'expo-router';
-import { mediaUri, mobileApi, type MobileListing } from '../lib/api';
-import { STRINGS, getLocale, setLocale as persistLocale, type Locale } from '../lib/i18n';
+import { getToken, mediaUri, mobileApi, type MobileListing } from '../lib/api';
+import { STRINGS, getLocale, setLocale as persistLocale, type Locale, type MobileStrings } from '../lib/i18n';
+import { ListingCardSkeleton, ListingFeedSkeleton } from '../lib/Skeletons';
 import { brand, colors, neutral, radius, semantic, spacing } from '../lib/theme';
 import {
   IconBed,
@@ -32,11 +44,7 @@ import {
   IconWrench,
 } from '../lib/icons';
 
-const SORTS = [
-  { key: 'newest', en: 'Newest', sw: 'Mpya' },
-  { key: 'price_asc', en: 'Price ↑', sw: 'Bei ↑' },
-  { key: 'price_desc', en: 'Price ↓', sw: 'Bei ↓' },
-];
+type SortKey = 'newest' | 'price_asc' | 'price_desc';
 
 const CATEGORIES = [
   { slug: '', label: 'All', labelSw: 'Yote' },
@@ -63,12 +71,11 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   equipment: <IconWrench size={26} color={brand.emerald} />,
 };
 
-/** Cover image key if the API provides one on the summary (defensive).
- *  The API returns web-relative paths (/catalogue/...jpg) — resolved to an
- *  absolute URI via mediaUri() so the native Image can actually load them. */
+/** Absolute cover URL when the API provides one; otherwise null (fallback tile). */
 function coverOf(item: MobileListing): string | null {
-  const v = (item as unknown as { coverObjectKey?: string | null }).coverObjectKey;
-  return typeof v === 'string' && v !== '' ? mediaUri(v) : null;
+  return typeof item.coverObjectKey === 'string' && item.coverObjectKey !== ''
+    ? mediaUri(item.coverObjectKey)
+    : null;
 }
 
 function formatMobilePrice(amountMinor: string, currency: string, priceUnit: string): string {
@@ -83,21 +90,62 @@ function formatMobilePrice(amountMinor: string, currency: string, priceUnit: str
     : priceUnit === 'per_month' ? '/month'
     : priceUnit === 'per_week' ? '/week'
     : priceUnit === 'per_hour' ? '/hour'
+    : priceUnit === 'per_acre' ? '/acre'
     : '';
   return `${currency} ${grouped}${fraction} ${unit}`.trim();
 }
 
+function ListingCard({ item, sw }: { item: MobileListing; sw: boolean }) {
+  const offer = item.offers[0];
+  const mode = offer ? MODE_STYLES[offer.transactionMode] : undefined;
+  const cover = coverOf(item);
+  return (
+    <Link href={`/listing/${item.slug ?? item.id}`} asChild>
+      <Pressable
+        style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
+        accessibilityRole="link"
+        accessibilityLabel={item.title}
+      >
+        <View style={styles.cardImageWrap}>
+          {cover ? (
+            <Image source={{ uri: cover }} style={styles.cardImage} resizeMode="cover" accessibilityLabel={item.title} />
+          ) : (
+            <View style={[styles.cardImage, styles.cardFallback]}>
+              {CATEGORY_ICONS[item.categorySlug] ?? <IconImage size={26} color={brand.emerald} />}
+            </View>
+          )}
+          {mode ? (
+            <View style={[styles.badge, { backgroundColor: mode.bg }]}>
+              <Text style={[styles.badgeText, { color: mode.fg }]}>{mode.label}</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text>
+        <Text style={styles.cardDesc} numberOfLines={2}>{item.description}</Text>
+        {offer ? (
+          <Text style={styles.price}>{formatMobilePrice(offer.amountMinor, offer.currency, offer.priceUnit)}</Text>
+        ) : (
+          <Text style={styles.priceOnEnquiry}>{sw ? 'Bei kwa maswali' : 'Price on enquiry'}</Text>
+        )}
+        <Text style={styles.meta}>{item.categorySlug.replace(/-/g, ' ')}</Text>
+      </Pressable>
+    </Link>
+  );
+}
+
 export default function ExploreScreen() {
   const [listings, setListings] = useState<MobileListing[]>([]);
+  const [recommended, setRecommended] = useState<MobileListing[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [sort, setSort] = useState('newest');
+  const [sort, setSort] = useState<SortKey>('newest');
   const [locale, setLocaleState] = useState<Locale>('en');
   const t = STRINGS[locale];
   const sw = locale === 'sw';
+  const searching = query.trim() !== '' || category !== '' || sort !== 'newest';
 
   useEffect(() => {
     void getLocale().then(setLocaleState);
@@ -105,8 +153,14 @@ export default function ExploreScreen() {
 
   const load = useCallback(async () => {
     try {
-      const res = await mobileApi.search({ q: query || undefined, category: category || undefined, sort, limit: 20 });
+      const [res, recRes] = await Promise.all([
+        mobileApi.search({ q: query || undefined, category: category || undefined, sort, limit: 20 }),
+        // Recommended rail: newest published across categories (signed-in
+        // or not — it is discovery, not personal data). Best-effort.
+        mobileApi.search({ sort: 'newest', limit: 6 }).catch(() => null),
+      ]);
       setListings(res.items);
+      setRecommended(recRes?.items ?? []);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load listings');
@@ -120,12 +174,19 @@ export default function ExploreScreen() {
     void load();
   }, [load]);
 
+  const togglePriceSort = useCallback(
+    (direction: 'price_asc' | 'price_desc') => {
+      setSort((prev) => (prev === direction ? 'newest' : direction));
+    },
+    [],
+  );
+
   return (
     <View style={styles.container}>
       <View style={styles.hero}>
         <View style={styles.heroRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.heroKicker}>{sw ? 'Mwanza, Tanzania' : 'Mwanza, Tanzania'}</Text>
+            <Text style={styles.heroKicker}>Mwanza, Tanzania</Text>
             <Text style={styles.heroTitle}>{t.tagline}</Text>
             <Text style={styles.heroSub}>
               {sw ? 'Bei huonyesha kipimo na sarafu yake.' : 'Prices always show their unit and currency.'}
@@ -182,29 +243,39 @@ export default function ExploreScreen() {
         })}
       </View>
 
-      <View style={styles.chips} accessibilityLabel={t.sortLabel}>
-        {SORTS.map((s) => {
-          const active = sort === s.key;
-          return (
-            <Pressable
-              key={s.key}
-              onPress={() => setSort(s.key)}
-              style={({ pressed }) => [styles.chip, active ? styles.chipActive : null, pressed ? styles.chipPressed : null]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={sw ? s.sw : s.en}
-            >
-              <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{sw ? s.sw : s.en}</Text>
-            </Pressable>
-          );
-        })}
+      {/* Price sort buttons (explicit, in the search section) */}
+      <View style={styles.sortRow} accessibilityLabel={t.sortLabel}>
+        <Pressable
+          onPress={() => setSort('newest')}
+          style={({ pressed }) => [styles.sortBtn, sort === 'newest' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: sort === 'newest' }}
+          accessibilityLabel={t.newest}
+        >
+          <Text style={[styles.sortBtnText, sort === 'newest' ? styles.sortBtnTextActive : null]}>{t.newest}</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => togglePriceSort('price_asc')}
+          style={({ pressed }) => [styles.sortBtn, sort === 'price_asc' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: sort === 'price_asc' }}
+          accessibilityLabel={t.priceUp}
+        >
+          <Text style={[styles.sortBtnText, sort === 'price_asc' ? styles.sortBtnTextActive : null]}>{t.priceUp}</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => togglePriceSort('price_desc')}
+          style={({ pressed }) => [styles.sortBtn, sort === 'price_desc' ? styles.sortBtnActive : null, pressed ? styles.chipPressed : null]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: sort === 'price_desc' }}
+          accessibilityLabel={t.priceDown}
+        >
+          <Text style={[styles.sortBtnText, sort === 'price_desc' ? styles.sortBtnTextActive : null]}>{t.priceDown}</Text>
+        </Pressable>
       </View>
 
       {loading ? (
-        <View accessibilityLabel="Loading listings">
-          <ActivityIndicator size="large" color={colors.primary} style={styles.loader} />
-          <Text style={styles.loadingText}>{sw ? 'Inapakia…' : 'Loading…'}</Text>
-        </View>
+        <ListingFeedSkeleton count={3} />
       ) : error ? (
         <View style={styles.empty} accessibilityLiveRegion="assertive">
           <Text style={styles.emptyTitle}>{error}</Text>
@@ -224,51 +295,46 @@ export default function ExploreScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} colors={[colors.primary]} />}
-          renderItem={({ item }) => {
-            const offer = item.offers[0];
-            const mode = offer ? MODE_STYLES[offer.transactionMode] : undefined;
-            const cover = coverOf(item);
-            return (
-              <Link href={`/listing/${item.slug ?? item.id}`} asChild>
-                <Pressable
-                  style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
-                  accessibilityRole="link"
-                  accessibilityLabel={item.title}
-                >
-                  <View style={styles.cardImageWrap}>
-                    {cover ? (
-                      <Image source={{ uri: cover }} style={styles.cardImage} resizeMode="cover" accessibilityLabel={item.title} />
-                    ) : (
-                      <View style={[styles.cardImage, styles.cardFallback]}>
-                        {CATEGORY_ICONS[item.categorySlug] ?? <IconImage size={26} color={brand.emerald} />}
-                      </View>
-                    )}
-                    {mode ? (
-                      <View style={[styles.badge, { backgroundColor: mode.bg }]}>
-                        <Text style={[styles.badgeText, { color: mode.fg }]}>{mode.label}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text>
-                  <Text style={styles.cardDesc} numberOfLines={2}>{item.description}</Text>
-                  {offer ? (
-                    <Text style={styles.price}>{formatMobilePrice(offer.amountMinor, offer.currency, offer.priceUnit)}</Text>
-                  ) : (
-                    <Text style={styles.priceOnEnquiry}>{sw ? 'Bei kwa maswali' : 'Price on enquiry'}</Text>
-                  )}
-                  <Text style={styles.meta}>{item.categorySlug.replace(/-/g, ' ')}</Text>
-                </Pressable>
-              </Link>
-            );
-          }}
+          ListHeaderComponent={
+            !searching && recommended.length > 0 ? (
+              <View style={styles.railWrap}>
+                <Text style={styles.railTitle}>{t.recommended}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+                  {recommended.map((item) => (
+                    <View key={item.id} style={styles.railCard}>
+                      <ListingCard item={item} sw={sw} />
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null
+          }
+          renderItem={({ item }) => <ListingCard item={item} sw={sw} />}
         />
       )}
 
-      <View style={styles.footerNav}>
-        <Link href="/login" style={styles.footerLink} accessibilityLabel={t.signIn}>{t.signIn}</Link>
-        <Link href="/register" style={styles.footerLink} accessibilityLabel={sw ? 'Fungua akaunti' : 'Create account'}>{sw ? 'Fungua akaunti' : 'Create account'}</Link>
-        <Link href="/account" style={styles.footerLink} accessibilityLabel={t.mySpace}>{t.mySpace}</Link>
-      </View>
+      <SignedOutFooter sw={sw} t={t} />
+    </View>
+  );
+}
+
+function SignedOutFooter({ sw, t }: { sw: boolean; t: MobileStrings }) {
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void getToken().then((token) => {
+      if (alive) setSignedIn(Boolean(token));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (signedIn) return null;
+  return (
+    <View style={styles.footerNav}>
+      <Link href="/login" style={styles.footerLink} accessibilityLabel={t.signIn}>{t.signIn}</Link>
+      <Link href="/register" style={styles.footerLink} accessibilityLabel={sw ? 'Fungua akaunti' : 'Create account'}>{sw ? 'Fungua akaunti' : 'Create account'}</Link>
+      <Link href="/account" style={styles.footerLink} accessibilityLabel={t.mySpace}>{t.mySpace}</Link>
     </View>
   );
 }
@@ -283,7 +349,10 @@ const styles = StyleSheet.create({
     borderTopColor: brand.emerald,
     borderRadius: radius.sm,
     padding: spacing.xl,
-    marginBottom: spacing.lg,
+    // Requested: clear bottom padding on the top section so the search
+    // panel never crowds the hero copy.
+    paddingBottom: spacing['2xl'],
+    marginBottom: spacing['2xl'],
   },
   heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   heroKicker: { color: brand.emerald, fontSize: 12, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
@@ -313,7 +382,6 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   searchInput: { flex: 1, fontSize: 16, color: colors.text, paddingVertical: 6 },
-  loadingText: { textAlign: 'center', color: colors.textMuted, marginTop: spacing.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
   chip: {
     minHeight: 40,
@@ -329,8 +397,25 @@ const styles = StyleSheet.create({
   chipPressed: { opacity: 0.7 },
   chipText: { color: colors.text, fontWeight: '600', fontSize: 14 },
   chipTextActive: { color: '#FFFFFF' },
-  loader: { marginTop: spacing['4xl'] },
+  sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  sortBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+    borderRadius: radius.sm,
+    paddingVertical: 8,
+    paddingHorizontal: spacing.lg,
+  },
+  sortBtnActive: { backgroundColor: brand.forest, borderColor: brand.forest },
+  sortBtnText: { color: colors.text, fontWeight: '700', fontSize: 14 },
+  sortBtnTextActive: { color: '#FFFFFF' },
   listContent: { paddingTop: spacing.lg, paddingBottom: spacing.md },
+  railWrap: { marginBottom: spacing.lg },
+  railTitle: { fontSize: 18, fontWeight: '800', color: colors.text, marginBottom: spacing.md },
+  rail: { gap: spacing.lg, paddingRight: spacing.lg },
+  railCard: { width: 260 },
   empty: { alignItems: 'center', padding: spacing['2xl'], gap: spacing.sm },
   emptyTitle: { fontSize: 16, fontWeight: '700', color: colors.text, textAlign: 'center' },
   emptySub: { color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
@@ -368,3 +453,6 @@ const styles = StyleSheet.create({
   footerLink: { color: brand.primary, fontWeight: '700', fontSize: 16, paddingVertical: 8 },
   _successSoft: { color: semantic.success },
 });
+
+// Keep the skeleton import used even when the feed is short.
+export { ListingCardSkeleton as _ListingCardSkeletonUnused };
