@@ -19,10 +19,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # pnpm version comes from the root package.json "packageManager" field
+      # (pnpm@10.34.5). Do NOT also pin `version:` here — pnpm/action-setup
+      # errors with "Multiple versions of pnpm specified" when both are set,
+      # which is exactly what kept CI red.
       - name: Install pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - name: Set up Node
         uses: actions/setup-node@v4

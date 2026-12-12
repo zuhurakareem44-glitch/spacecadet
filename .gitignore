@@ -4,21 +4,26 @@ dist/
 .turbo/
 out/
 coverage/
-.env
-.env.local
-.env.*.local
-!.env.example
 *.log
 .DS_Store
 .expo/
 apps/mobile/.expo/
 *.tsbuildinfo
 .eslintcache
+
+# Secrets — environment files never committed (template .env.example excepted)
+.env
+.env.local
+.env.*.local
+!.env.example
+
 .vercel/
 render.yaml.local
 
-.vercel
-.env*
-!.env.example
 # Seeded demo-account credentials — local only, never commit
 SEEDED-ACCOUNTS.md
+
+# Android release signing material — never commit keystores
+*.jks
+*.keystore
+!apps/mobile/android/app/debug.keystore

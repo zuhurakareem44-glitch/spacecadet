@@ -69,7 +69,11 @@ describe('search v2 (Directive §3.3)', () => {
   });
 
   it('vehicle make filter narrows to the RAV4', async () => {
-    const res = await request(server).get('/api/v1/listings?category=vehicles&vehicleMake=Toyota&vehicleYearMin=2018').expect(200);
+    // vehicleYearMin=2018 admits both Toyotas (RAV4 2019 + Prado 2018);
+    // 2019 isolates the RAV4, proving make + year filters both apply.
+    const wide = await request(server).get('/api/v1/listings?category=vehicles&vehicleMake=Toyota&vehicleYearMin=2018').expect(200);
+    expect((wide.body as { items: unknown[] }).items).toHaveLength(2);
+    const res = await request(server).get('/api/v1/listings?category=vehicles&vehicleMake=Toyota&vehicleYearMin=2019').expect(200);
     const items = (res.body as { items: Array<{ title: string }> }).items;
     expect(items).toHaveLength(1);
     expect(items[0]!.title).toContain('RAV4');

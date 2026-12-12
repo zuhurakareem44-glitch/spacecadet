@@ -1,0 +1,60 @@
+# Render blueprint for SpaceCadet API + worker (SPEC §14.1/§14.6).
+# This file MUST stay at the repo root — Render only discovers render.yaml there.
+# Region: Frankfurt (eu-central) — closest Render region to the Neon
+# eu-central-1 (Frankfurt) database.
+# Secrets (DATABASE_URL, DIRECT_URL, CORS_ORIGINS, AUTH_DEV_SECRET) are
+# sync:false — set them in the Render dashboard, never in this file.
+# Existing services created via `render services create` (scripts/render-create.mjs)
+# keep their dashboard env values; this blueprint codifies the same build/start
+# commands so a fresh Blueprint Instance reproduces the deployment exactly.
+services:
+  - type: web
+    name: spacecadet-api
+    runtime: node
+    plan: starter
+    region: frankfurt
+    rootDir: .
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/api build
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: DB_SSL
+        value: "true"
+      - key: AUTH_DEV_ADAPTER_ENABLED
+        value: "true"
+      - key: ALLOW_DEV_ADAPTER_IN_PRODUCTION
+        value: "true"
+      - key: AUTH_DEV_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: PAYMENT_PROVIDER
+        value: sandbox
+
+  - type: worker
+    name: spacecadet-worker
+    runtime: node
+    plan: starter
+    region: frankfurt
+    rootDir: .
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @spacecadet/domain build && pnpm --filter @spacecadet/database build && pnpm --filter @spacecadet/worker build
+    startCommand: node apps/worker/dist/main.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_SSL
+        value: "true"

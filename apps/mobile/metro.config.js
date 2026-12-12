@@ -7,6 +7,11 @@ const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, '../..');
 
 const config = getDefaultConfig(projectRoot);
+// Pin Metro's project root to the mobile app (not the workspace root):
+// Gradle's BundleHermesCTask passes --entry-file relative to this root on
+// Windows, and Expo CLI otherwise infers the workspace root, breaking
+// entry resolution (see scripts/build-apk-short.bat usage notes).
+config.projectRoot = projectRoot;
 config.watchFolders = [workspaceRoot];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),

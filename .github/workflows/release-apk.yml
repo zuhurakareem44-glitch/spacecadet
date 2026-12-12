@@ -1,0 +1,104 @@
+name: Release APK
+
+# Builds a production Android APK on a Linux runner (avoids the Windows
+# long-path CMake failures seen locally) and attaches it to a GitHub
+# Release. Trigger: push a version tag (v*), e.g. `git tag v0.1.0 && git push origin v0.1.0`.
+# Also runnable manually from the Actions tab (workflow_dispatch) — useful
+# for validating the pipeline before cutting a release.
+#
+# Signing: builds use the debug keystore bundled with the Expo template
+# (apps/mobile/android/app/debug.keystore). That makes the APK freely
+# installable for testing/demos, but before public store distribution,
+# replace with a real release keystore secret (see docs/mobile-release.md
+# follow-up notes in README runbooks) and switch signingConfig accordingly.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # create the release + upload the APK asset
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The installed app must talk to the production API, never a dev host.
+  # EXPO_PUBLIC_* vars are inlined into the JS bundle at build time.
+  EXPO_PUBLIC_API_BASE_URL: https://spacecadet-api.onrender.com/api/v1
+  API_BASE_URL: https://spacecadet-api.onrender.com/api/v1
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm version from root package.json "packageManager" (pnpm@10.34.5).
+      # Do NOT pin `version:` here — that is the "Multiple versions of pnpm"
+      # error that kept CI red.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Set up Java 17 (required by Expo SDK 54 / RN 0.81)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages (platform 35 + build-tools 35)
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - name: Install dependencies (lockfile-pinned)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared packages
+        run: pnpm --filter @spacecadet/domain build
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/android/app/build.gradle') }}
+          restore-keys: |
+            gradle-
+
+      - name: Build release APK (arm64-v8a only — keeps artifact lean)
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Stage APK with versioned name
+        run: |
+          mkdir -p dist-apk
+          VERSION="${GITHUB_REF_NAME:-manual}"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dist-apk/spacecadet-${VERSION}-arm64.apk"
+          ls -lh dist-apk/
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spacecadet-apk-${{ github.ref_name }}
+          path: dist-apk/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release with APK attached
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-apk/*.apk
+          generate_release_notes: true
+          fail_on_unmatched_files: true
