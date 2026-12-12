@@ -189,7 +189,7 @@ export default function ActivityScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.page },
-  content: { padding: spacing.lg, paddingBottom: spacing['4xl'] },
+  content: { padding: spacing.lg, paddingTop: spacing['2xl'], paddingBottom: spacing['4xl'] },
   heading: { fontSize: 24, fontWeight: '800', color: colors.text },
   section: { fontSize: 19, fontWeight: '700', color: colors.text, marginTop: spacing['2xl'], marginBottom: spacing.md },
   empty: {

@@ -168,7 +168,7 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.page },
-  content: { padding: spacing.xl, paddingBottom: spacing['4xl'] },
+  content: { padding: spacing.xl, paddingTop: spacing['2xl'], paddingBottom: spacing['4xl'] },
   title: { fontSize: 28, lineHeight: 34, fontWeight: '800', color: colors.text },
   sub: { color: colors.textSecondary, marginTop: spacing.sm, marginBottom: spacing.xl, fontSize: 15, lineHeight: 21 },
   label: { fontWeight: '600', fontSize: 13, color: neutral[800], marginTop: spacing.md, marginBottom: spacing.xs },

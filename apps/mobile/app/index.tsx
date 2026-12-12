@@ -374,7 +374,7 @@ function SignedOutFooter({ sw, t }: { sw: boolean; t: MobileStrings }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.page, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
+  container: { flex: 1, backgroundColor: colors.page, paddingHorizontal: spacing.lg, paddingTop: spacing['2xl'] },
   hero: {
     backgroundColor: colors.surface,
     borderWidth: 1,

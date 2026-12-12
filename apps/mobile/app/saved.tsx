@@ -124,7 +124,7 @@ export default function SavedScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.page, padding: spacing.lg },
+  container: { flex: 1, backgroundColor: colors.page, padding: spacing.lg, paddingTop: spacing['2xl'] },
   heading: { fontSize: 24, fontWeight: '800', color: colors.text, marginBottom: spacing.lg },
   empty: { alignItems: 'center', padding: spacing['2xl'], gap: spacing.md },
   emptyTitle: { fontSize: 16, color: colors.textSecondary, textAlign: 'center', lineHeight: 22 },

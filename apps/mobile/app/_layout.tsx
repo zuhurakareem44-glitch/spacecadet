@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../lib/theme';
 import { BottomNav } from '../lib/BottomNav';
-import { hasOnboarded } from '../lib/prefs';
+import { hasOnboarded, subscribeOnboarded } from '../lib/prefs';
 
 /**
  * Root layout: light header surface, dark status-bar icons on light
@@ -26,14 +26,24 @@ import { hasOnboarded } from '../lib/prefs';
 export default function RootLayout() {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
   const pathname = usePathname();
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     let alive = true;
     void hasOnboarded().then((done) => {
       if (alive) setOnboarded(done);
     });
+    // In-session completion flips the held state false → true exactly
+    // once (prefs.markOnboarded). Without this, the gate would bounce
+    // the user back to /onboarding after they finish it. The listener
+    // performs no navigation — the declarative <Redirect> below simply
+    // stops rendering — so this cannot loop.
+    const unsubscribe = subscribeOnboarded(() => {
+      if (alive) setOnboarded(true);
+    });
     return () => {
       alive = false;
+      unsubscribe();
     };
     // Deliberately empty deps: read once at cold start. No pathname, no
     // router — nothing here may re-fire during the app's lifetime.
@@ -44,7 +54,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <View style={{ flex: 1, backgroundColor: colors.page }}>
+      <View style={{ flex: 1, backgroundColor: colors.page, paddingTop: insets.top }}>
         {needsOnboarding ? <Redirect href="/onboarding" /> : null}
         {onboarded === null ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>

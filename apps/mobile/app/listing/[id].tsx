@@ -450,7 +450,7 @@ export default function ListingScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.page },
-  content: { padding: spacing.lg, paddingBottom: spacing['4xl'] },
+  content: { padding: spacing.lg, paddingTop: spacing['2xl'], paddingBottom: spacing['4xl'] },
   backLink: {
     flexDirection: 'row',
     alignItems: 'center',

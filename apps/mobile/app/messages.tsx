@@ -156,7 +156,7 @@ export default function MessagesScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.page, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
+  container: { flex: 1, backgroundColor: colors.page, paddingHorizontal: spacing.lg, paddingTop: spacing['2xl'] },
   heading: { fontSize: 24, fontWeight: '800', color: colors.text, marginBottom: spacing.lg },
   empty: { alignItems: 'center', padding: spacing['2xl'], gap: spacing.md },
   emptyText: { fontSize: 15, lineHeight: 22, color: colors.textSecondary, textAlign: 'center' },
