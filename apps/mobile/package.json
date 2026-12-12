@@ -8,7 +8,8 @@
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "ios": "expo run:ios"
   },
   "dependencies": {
     "@spacecadet/domain": "workspace:*",

@@ -9,10 +9,17 @@
     "preview": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://api.spacecadet.example/v1" }
+      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://spacecadet-api.onrender.com/api/v1" }
     },
     "production": {
-      "android": { "buildType": "app-bundle" }
+      "distribution": "store",
+      "android": { "buildType": "app-bundle" },
+      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://spacecadet-api.onrender.com/api/v1" }
+    },
+    "release-apk": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://spacecadet-api.onrender.com/api/v1" }
     }
   },
   "submit": {

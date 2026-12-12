@@ -284,9 +284,18 @@ export default async function HomePage() {
                 : 'List once and it appears on the website and in the Android app. Approved stays and vehicle hires can take bookings online.'}
             </p>
           </div>
-          <Link href="/sell" className="inline-flex min-h-12 items-center gap-2 bg-sc-brand-lime px-7 text-sm font-bold text-sc-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sc-brand-lime">
-            {sw ? 'Anza kuuza' : 'Start selling'} <IconArrowRight size={17} aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/sell" className="inline-flex min-h-12 items-center gap-2 bg-sc-brand-lime px-7 text-sm font-bold text-sc-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sc-brand-lime">
+              {sw ? 'Anza kuuza' : 'Start selling'} <IconArrowRight size={17} aria-hidden="true" />
+            </Link>
+            <a
+              href="/download/spacecadet.apk"
+              download="spacecadet.apk"
+              className="inline-flex min-h-12 items-center gap-2 border border-white/30 px-6 text-sm font-bold text-white transition-colors hover:border-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sc-brand-lime"
+            >
+              {sw ? 'Pakua programu ya Android' : 'Download the Android app'}
+            </a>
+          </div>
         </div>
       </section>
     </div>

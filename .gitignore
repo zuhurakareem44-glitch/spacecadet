@@ -16,3 +16,6 @@ apps/mobile/.expo/
 .eslintcache
 .vercel/
 render.yaml.local
+
+.vercel
+.env*
