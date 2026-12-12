@@ -67,13 +67,16 @@ export default function OnboardingScreen() {
   const isPermissions = step === PAGES.length;
 
   async function finish() {
-    // Mark onboarded FIRST and await the write before navigating: the
-    // root gate re-reads this flag on route change, and navigating in
-    // the same tick the permission dialog dismissed used to race the
-    // write — re-showing onboarding a second time after allowing
-    // notifications.
-    await markOnboarded();
-    router.replace('/');
+    // Persist first, then navigate — but navigation ALWAYS happens:
+    // a persistence failure must never strand the user here (that was
+    // part of the v0.1.7 startup-loop class of bugs). The root gate
+    // reads the flag once at cold start and never re-reads it, so
+    // completing onboarding can never re-trigger the gate either.
+    try {
+      await markOnboarded();
+    } finally {
+      router.replace('/');
+    }
   }
 
   async function allowNotifications() {
@@ -94,9 +97,10 @@ export default function OnboardingScreen() {
       await setNotificationConsent('denied').catch(() => undefined);
     } finally {
       setBusy(false);
-      // finish() awaits the SecureStore write before navigating — the
-      // root gate then reads the flag as set and never re-prompts.
-      await finish().catch(() => undefined);
+      // finish() persists, then navigates in its own finally — the
+      // gate reads the flag once at cold start, so this can never
+      // re-trigger onboarding.
+      await finish();
     }
   }
 

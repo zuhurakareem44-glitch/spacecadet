@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Redirect, Stack, usePathname, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Redirect, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -13,35 +13,31 @@ import { hasOnboarded } from '../lib/prefs';
  * bottom navigation lives below the stack and renders only for signed-in
  * users (hidden on login/register/onboarding).
  *
- * First-launch gate: until onboarding is completed (SecureStore flag),
- * every route redirects to /onboarding. Once done, the flag short-circuits
- * and returning users never see it again.
+ * First-launch gate (LOOP-PROOF — v0.1.7 shipped a spinner/crash loop here):
+ * the SecureStore flag is read exactly ONCE at cold start (empty-deps
+ * effect) and the result is held in state. Navigation is declarative
+ * (<Redirect>) only — never an imperative router.replace() from an
+ * effect keyed on the router object, which re-fires as the router
+ * identity changes during startup, thrashing navigation state until
+ * the process dies ("spinner gets faster, loses state, crashes").
+ * Once resolved, the flag is never re-read, so finishing onboarding
+ * can never re-trigger the gate (the original retrigger bug).
  */
 export default function RootLayout() {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
   const pathname = usePathname();
-  const router = useRouter();
-  // Once the gate has decided "onboarded", never re-read the flag: the
-  // permission dialog pauses the JS thread on Android, and re-checking on
-  // every route change raced the SecureStore write from the onboarding
-  // last page — re-showing onboarding a second time right after allowing
-  // notifications. The flag is still re-read once at cold start.
-  const onboardedRef = useRef<boolean | null>(null);
 
   useEffect(() => {
-    if (onboardedRef.current === true) return;
     let alive = true;
     void hasOnboarded().then((done) => {
-      if (!alive) return;
-      onboardedRef.current = done;
-      setOnboarded(done);
-      if (!done) router.replace('/onboarding');
+      if (alive) setOnboarded(done);
     });
     return () => {
       alive = false;
     };
-    // Cold start / initial route only — deliberately NOT on pathname.
-  }, [router]);
+    // Deliberately empty deps: read once at cold start. No pathname, no
+    // router — nothing here may re-fire during the app's lifetime.
+  }, []);
 
   const needsOnboarding = onboarded === false && pathname !== '/onboarding';
 

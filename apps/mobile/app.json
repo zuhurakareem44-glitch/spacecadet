@@ -3,7 +3,7 @@
     "name": "SpaceCadet",
     "slug": "spacecadet",
     "scheme": "spacecadet",
-    "version": "0.1.7",
+    "version": "0.1.8",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
