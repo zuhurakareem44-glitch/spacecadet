@@ -24,6 +24,7 @@ import { AuthorizationService } from '../auth/authorization.service.js';
 import { CurrentPrincipal } from '../auth/principal.decorator.js';
 import type { Principal } from '../auth/auth.types.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { ListingsService } from '../listings/listings.service.js';
 import { Inject } from '@nestjs/common';
 import { DB_HANDLE } from '../database/database.module.js';
 
@@ -37,6 +38,7 @@ export class OpsController {
     @Inject(DB_HANDLE) private readonly db: SpaceCadetDb,
     @Inject(AuthorizationService) private readonly authorization: AuthorizationService,
     @Inject(PaymentsService) private readonly payments: PaymentsService,
+    @Inject(ListingsService) private readonly listingsService: ListingsService,
   ) {}
 
   @Get('audit-logs')
@@ -77,6 +79,47 @@ export class OpsController {
     const status = query['status'];
     const rows = await this.db.select().from(listings).orderBy(desc(listings.createdAt)).limit(100);
     return status ? rows.filter((r) => r.status === status) : rows;
+  }
+
+  /**
+   * Admin review queue: submitted/under_review listings awaiting approval.
+   * Before this existed, submitted listings reached no admin surface — the
+   * ops workspace only received raw rows with no approve action, so new
+   * listings never got published.
+   */
+  @Get('listing-reviews')
+  async listingReviews(@CurrentPrincipal() principal: Principal) {
+    this.authorization.requireStaffPermission(principal, 'moderation.review', { resourceKind: 'listing_reviews' });
+    return this.listingsService.listPendingReviews();
+  }
+
+  @Post('listings/:id/publish')
+  async publishListing(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+  ) {
+    this.authorization.requireStaffPermission(principal, 'listing.publish', {
+      resourceKind: 'listing',
+      resourceId: id,
+    });
+    return this.listingsService.staffPublish(principal, id);
+  }
+
+  @Post('listings/:id/reject')
+  async rejectListing(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.authorization.requireStaffPermission(principal, 'listing.publish', {
+      resourceKind: 'listing',
+      resourceId: id,
+    });
+    const input = parseBody(
+      z.object({ reasonCode: z.string().min(1).max(200).optional() }),
+      body ?? {},
+    );
+    return this.listingsService.staffReject(principal, id, input.reasonCode ?? 'admin_review_rejected');
   }
 
   @Post('listings/:id/moderation-hold')

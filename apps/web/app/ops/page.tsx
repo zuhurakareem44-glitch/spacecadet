@@ -39,6 +39,7 @@ export default function OpsPage() {
   const [journal, setJournal] = useState<Array<{ id: string; memo: string; lines: Array<{ side: string; amountMinor: string; currency: string }> }>>([]);
   const [audit, setAudit] = useState<Record<string, unknown>[]>([]);
   const [reports, setReports] = useState<Awaited<ReturnType<typeof api.opsReports>>>([]);
+  const [listingReviews, setListingReviews] = useState<Awaited<ReturnType<typeof api.opsListingReviews>>>([]);
   const [sellerApps, setSellerApps] = useState<Awaited<ReturnType<typeof api.sellerApplications>>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,13 +59,14 @@ export default function OpsPage() {
     }
     (async () => {
       try {
-        const [l, v, p, j, a, r, s] = await Promise.all([
+        const [l, v, p, j, a, r, lr, s] = await Promise.all([
           api.opsListings(token).catch(() => []),
           api.opsVerification(token).catch(() => []),
           api.opsPayments(token).catch(() => []),
           api.opsJournal(token).catch(() => []),
           api.opsAudit(token).catch(() => ({ items: [] })),
           api.opsReports(token).catch(() => []),
+          api.opsListingReviews(token).catch(() => []),
           api.sellerApplications(token).catch(() => []),
         ]);
         setListings(l);
@@ -73,6 +75,7 @@ export default function OpsPage() {
         setJournal(j);
         setAudit(a.items ?? []);
         setReports(r);
+        setListingReviews(lr);
         setSellerApps(s);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load operations data');
@@ -104,6 +107,28 @@ export default function OpsPage() {
       toast('success', `Seller application ${decision}.`);
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'Could not record decision');
+    }
+  }
+
+  /** Approve a submitted listing (publishes it) or reject it back to draft. */
+  async function decideListingReview(
+    listingId: string,
+    action: 'publish' | 'reject',
+  ) {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const res =
+        action === 'publish'
+          ? await api.opsPublishListing(token, listingId)
+          : await api.opsRejectListing(token, listingId, 'admin_review_rejected');
+      setListingReviews((prev) => prev.filter((r) => r.id !== listingId));
+      setListings((prev) =>
+        prev.map((l) => (l['id'] === listingId ? { ...l, status: res.status } : l)),
+      );
+      toast('success', action === 'publish' ? 'Listing approved and published.' : 'Listing rejected back to draft.');
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not record the review decision');
     }
   }
 
@@ -162,6 +187,54 @@ export default function OpsPage() {
           <span>{error}</span>
         </p>
       ) : null}
+
+      <section aria-labelledby="approvals-heading">
+        <SectionHeading id="approvals-heading">Listing approvals — awaiting review</SectionHeading>
+        <p className="mt-2 text-sm leading-relaxed text-sc-neutral-600">
+          New listings sellers submit land here. Approve to publish, or reject back to draft with the seller notified.
+        </p>
+        {listingReviews.length === 0 ? (
+          <p className="sc-card mt-3 px-5 py-5 text-[15px] text-sc-neutral-600">
+            No listings awaiting approval. Submitted listings appear here as soon as a seller submits them.
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2.5">
+            {listingReviews.map((r) => (
+              <li key={r.id} className="sc-card flex flex-wrap items-center gap-3 p-4">
+                <div className="min-w-52 flex-1">
+                  <p className="font-semibold text-sc-neutral-900">{r.title || 'Untitled listing'}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sc-neutral-600">
+                    <span className={`sc-badge ${statusBadgeClass(r.status)} capitalize`}>
+                      {r.status.replace(/_/g, ' ')}
+                    </span>
+                    <span className="capitalize">{r.categorySlug.replace(/-/g, ' ')}</span>
+                    <span>{r.countryCode}</span>
+                    {r.submittedAt ? (
+                      <span className="text-sc-neutral-400">Submitted {new Date(r.submittedAt).toLocaleString()}</span>
+                    ) : null}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="sc-btn-primary !min-h-11 !px-4 text-sm"
+                    onClick={() => void decideListingReview(r.id, 'publish')}
+                  >
+                    Approve &amp; publish
+                  </button>
+                  <button
+                    type="button"
+                    className="sc-btn-danger !min-h-11 !px-4 text-sm"
+                    onClick={() => void decideListingReview(r.id, 'reject')}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section aria-labelledby="sellers-heading">
         <SectionHeading id="sellers-heading">Seller applications</SectionHeading>

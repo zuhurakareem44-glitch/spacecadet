@@ -121,7 +121,11 @@ export type PlatformStaffRole = (typeof PLATFORM_STAFF_ROLES)[number];
 
 export const STAFF_PERMISSIONS: Readonly<Record<PlatformStaffRole, readonly Permission[]>> = {
   verification_reviewer: ['verification.review', 'verification.access_evidence', 'audit.view'],
-  moderator: ['moderation.review', 'listing.moderate', 'audit.view'],
+  // Moderators run the listing approval queue: review + moderate + the
+  // publish decision (staffPublish/staffReject). Without 'listing.publish'
+  // here the approve action 403s for every staff role — the reported
+  // "new listings don't reach admin" dead-end.
+  moderator: ['moderation.review', 'listing.moderate', 'listing.publish', 'audit.view'],
   support_agent: ['support.manage', 'audit.view'],
   finance_operator: ['payment.view', 'payment.refund', 'payment.reconcile', 'finance.view', 'audit.view'],
   // Platform administrator: role/policy configuration only in combination with
@@ -130,6 +134,7 @@ export const STAFF_PERMISSIONS: Readonly<Record<PlatformStaffRole, readonly Perm
     'country.configure',
     'moderation.review',
     'listing.moderate',
+    'listing.publish',
     'support.manage',
     'audit.view',
     'finance.view',
