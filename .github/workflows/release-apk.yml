@@ -85,9 +85,13 @@ jobs:
           restore-keys: |
             gradle-
 
+      # gradlew ships from a Windows checkout (mode 100644); ensure +x here
+      # even if the git exec bit is ever lost again.
       - name: Build release APK (arm64-v8a only — keeps artifact lean)
         working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
 
       - name: Stage APK with versioned name
         run: |
